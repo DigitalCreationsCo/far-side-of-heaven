@@ -1,0 +1,1050 @@
+{
+  "checks": [
+    "Frame index 2879 is scheduled at zero and the authored loop meets frame zero. Reverse seeks reproduce all 2880 poses.",
+    "Hero centre, or canopy during the close-up, stays in the upper two thirds.",
+    "Whole hero clears the bottom 12% outside the intentional cockpit insert.",
+    "Pose, view, focus and field of view agree at both ends of ascent and across the loop.",
+    "Canopy anchor reaches 2 m.",
+    "Camera and hero centre clear the static hull envelopes and ambient traffic.",
+    "No bounding sphere of an ice fragment occludes the hero centre.",
+    "No in-frame swarm position lies in a main hull interior proxy.",
+    "Fleet traffic meets the fighter, missile and tracer minima.",
+    "Event durations are positive. All scripted missile paths terminate at timed impact effects.",
+    "Cues are snapped to film frames. Matched physical events and cues agree within half a frame.",
+    "Both hero missiles stay within the safe area from release to drive strike.",
+    "No uncommanded fall in speed on approach to the keel.",
+    "Launch rails are centred and the hero bay is open at release.",
+    "The two major vacuum turns coast before the braking burns.",
+    "Both major recoil impulses oppose their shots and muzzle coordinates match.",
+    "Reactor, lava and sea-stack contacts agree with the authored actor positions.",
+    "Both spinal muzzles, the drive strikes and principal impacts project into the safe area.",
+    "Ascent rises through the oxygen band and aurora in order."
+  ],
+  "errors": [],
+  "notes": [
+    "The ascent is time-compressed. Its peak inferred pilot load is 38,935 g.",
+    "Projection warnings list start, end, largest extent and time of largest extent. The full silhouette can extend below two thirds while its tracked point remains above that line."
+  ],
+  "summary": {
+    "fighters": 140,
+    "peakSimultaneousInstancedMissiles": 85,
+    "strikeSamples": [
+      {
+        "release": 34.31,
+        "seen": 58,
+        "total": 58
+      },
+      {
+        "release": 34.56,
+        "seen": 51,
+        "total": 51
+      }
+    ],
+    "orbitalMissileLaunches": 359,
+    "orbitalTracerEvents": 3575,
+    "projectionWarnings": {},
+    "nearestCameraMetres": {
+      "sister_camera": [
+        2202.52332,
+        3.4
+      ],
+      "carrier_camera": [
+        65.15499,
+        26.68333
+      ],
+      "frigate_camera": [
+        451.45469,
+        31.46667
+      ],
+      "escort_camera": [
+        687.4053,
+        35.73333
+      ],
+      "swarm_camera": [
+        54.85775,
+        34.53333
+      ],
+      "ice_camera": [
+        8.20178,
+        4.91667
+      ],
+      "flagship_camera": [
+        23.80716,
+        34.73333
+      ],
+      "missile_camera": [
+        22.24233,
+        35.71667
+      ],
+      "corridor_camera": [
+        25.21973,
+        34.71667
+      ]
+    }
+  },
+  "tracking": {
+    "joins": [
+      {
+        "t": 20,
+        "heroJump": 0.003,
+        "eyeJump": 0.003,
+        "pitchDelta": 0,
+        "headingDelta": 0,
+        "fovDelta": 0,
+        "focusDelta": 0,
+        "heroVelocityDelta": 0.00097,
+        "eyeVelocityDelta": 0.0229,
+        "fovRateDelta": 0.007,
+        "focusRateDelta": 0.00023
+      },
+      {
+        "t": 27,
+        "heroJump": 0.0042,
+        "eyeJump": 0.00569,
+        "pitchDelta": 0,
+        "headingDelta": 0.00061,
+        "fovDelta": 0.00004,
+        "focusDelta": 0.00067,
+        "heroVelocityDelta": 0.00012,
+        "eyeVelocityDelta": 0.02023,
+        "fovRateDelta": 0.00075,
+        "focusRateDelta": 0.02044
+      },
+      {
+        "t": 48,
+        "heroJump": 0.00155,
+        "eyeJump": 0.00156,
+        "pitchDelta": 0.00033,
+        "headingDelta": 0.00013,
+        "fovDelta": 0,
+        "focusDelta": 0,
+        "heroVelocityDelta": 0.00009,
+        "eyeVelocityDelta": 0.00017,
+        "fovRateDelta": 0,
+        "focusRateDelta": 0.00025
+      }
+    ],
+    "regions": {
+      "0": {
+        "bottom": 0.657,
+        "top": 0.09402,
+        "left": 0.03208,
+        "right": 0.94954,
+        "centre": 0.51,
+        "bottomAt": 1.5,
+        "topAt": 0.16667,
+        "leftAt": 0,
+        "rightAt": 0.46667
+      },
+      "5": {
+        "bottom": 0.50891,
+        "top": 0.16162,
+        "left": 0.12628,
+        "right": 0.8815,
+        "centre": 0.43282,
+        "bottomAt": 10.98333,
+        "topAt": 9.36667,
+        "leftAt": 6.56667,
+        "rightAt": 6.93333
+      },
+      "11": {
+        "bottom": 0.60023,
+        "top": 0.13886,
+        "left": 0.15148,
+        "right": 0.62338,
+        "centre": 0.4,
+        "bottomAt": 13.28333,
+        "topAt": 13.75,
+        "leftAt": 11,
+        "rightAt": 13.98333
+      },
+      "14": {
+        "bottom": 0.62655,
+        "top": 0.15477,
+        "left": 0.17019,
+        "right": 0.83567,
+        "centre": 0.51074,
+        "bottomAt": 19.98333,
+        "topAt": 15.23333,
+        "leftAt": 19.98333,
+        "rightAt": 17.38333
+      },
+      "20": {
+        "bottom": 0.63037,
+        "top": 0.10601,
+        "left": 0.16304,
+        "right": 0.81173,
+        "centre": 0.59961,
+        "bottomAt": 20,
+        "topAt": 23.95,
+        "leftAt": 20,
+        "rightAt": 24.33333
+      },
+      "27": {
+        "bottom": 0.66383,
+        "top": 0.45642,
+        "left": 0.08832,
+        "right": 0.7245,
+        "centre": 0.625,
+        "bottomAt": 29.15,
+        "topAt": 29.95,
+        "leftAt": 29.95,
+        "rightAt": 27
+      },
+      "30": {
+        "bottom": 0.66054,
+        "top": 0.45076,
+        "left": 0.08785,
+        "right": 0.7682,
+        "centre": 0.6,
+        "bottomAt": 30.33333,
+        "topAt": 30.4,
+        "leftAt": 30.08333,
+        "rightAt": 30.75
+      },
+      "33": {
+        "bottom": 0.61302,
+        "top": 0.41448,
+        "left": 0.08367,
+        "right": 0.63006,
+        "centre": 0.58543,
+        "bottomAt": 33,
+        "topAt": 33.91667,
+        "leftAt": 33.36667,
+        "rightAt": 33
+      },
+      "35": {
+        "bottom": 0.61098,
+        "top": 0.46747,
+        "left": 0.33845,
+        "right": 0.94174,
+        "centre": 0.5745,
+        "bottomAt": 36.98333,
+        "topAt": 35,
+        "leftAt": 35,
+        "rightAt": 36.38333
+      },
+      "37": {
+        "bottom": 0.64748,
+        "top": 0.30145,
+        "left": 0.22951,
+        "right": 0.89308,
+        "centre": 0.62,
+        "bottomAt": 38.36667,
+        "topAt": 40.98333,
+        "leftAt": 40.98333,
+        "rightAt": 40.36667
+      },
+      "41": {
+        "bottom": 0.60258,
+        "top": 0.35214,
+        "left": 0.22278,
+        "right": 0.70857,
+        "centre": 0.465,
+        "bottomAt": 42.48333,
+        "topAt": 42.48333,
+        "leftAt": 42.48333,
+        "rightAt": 42.48333
+      },
+      "42.5": {
+        "bottom": 75.31315,
+        "top": -0.7624,
+        "left": -233.23183,
+        "right": 115.37083,
+        "centre": 0.5,
+        "bottomAt": 44.7,
+        "topAt": 44.31667,
+        "leftAt": 43.9,
+        "rightAt": 43.86667
+      },
+      "45.25": {
+        "bottom": 0.65743,
+        "top": 0.11915,
+        "left": 0.00921,
+        "right": 0.96961,
+        "centre": 0.445,
+        "bottomAt": 45.25,
+        "topAt": 47.96667,
+        "leftAt": 47.78333,
+        "rightAt": 47.71667
+      }
+    },
+    "peakViewDegreesPerSec": {
+      "0": {
+        "speed": 41.47041,
+        "t": 2.6
+      },
+      "5": {
+        "speed": 195.17379,
+        "t": 6.43333
+      },
+      "11": {
+        "speed": 145.00501,
+        "t": 13.88333
+      },
+      "14": {
+        "speed": 197.65522,
+        "t": 18.5
+      },
+      "20": {
+        "speed": 160.50658,
+        "t": 26.43333
+      },
+      "27": {
+        "speed": 202.29916,
+        "t": 29.9
+      },
+      "30": {
+        "speed": 180.88164,
+        "t": 30
+      },
+      "33": {
+        "speed": 146.3103,
+        "t": 34.65
+      },
+      "35": {
+        "speed": 76.23264,
+        "t": 35
+      },
+      "37": {
+        "speed": 19.85089,
+        "t": 40.76667
+      },
+      "41": {
+        "speed": 33.59694,
+        "t": 42.48333
+      },
+      "42.5": {
+        "speed": 85.39853,
+        "t": 44.83333
+      },
+      "45.25": {
+        "speed": 52.912,
+        "t": 45.41667
+      }
+    },
+    "metrics": {
+      "cockpitDistance": {
+        "min": 2,
+        "max": 176.21105,
+        "minTime": 43.9,
+        "maxTime": 41
+      },
+      "cameraToenemyA": {
+        "min": 15.82285,
+        "max": 294.35005,
+        "minTime": 6.26667,
+        "maxTime": 9.6
+      },
+      "heroToenemyA": {
+        "min": 53.84771,
+        "max": 213.72716,
+        "minTime": 5.75,
+        "maxTime": 9.6
+      },
+      "cameraToenemyB": {
+        "min": 13.19919,
+        "max": 196.4089,
+        "minTime": 18.86667,
+        "maxTime": 9.5
+      },
+      "heroToenemyB": {
+        "min": 40.33725,
+        "max": 100.84518,
+        "minTime": 18.68333,
+        "maxTime": 10.08333
+      },
+      "seaCameraHeight": {
+        "min": 6.50152,
+        "max": 320.15331,
+        "minTime": 17.23333,
+        "maxTime": 16.01667
+      }
+    },
+    "issues": {}
+  },
+  "separation": {
+    "maxFighters": 140,
+    "maxMissiles": 85,
+    "iceSightlineBounds": [],
+    "minimumMetres": {
+      "sister_camera": [
+        2202.52332,
+        3.4,
+        [
+          -2254.43138,
+          -333.63342,
+          -1901.85541
+        ]
+      ],
+      "sister_hero": [
+        2095.48567,
+        4.98333,
+        [
+          -2147.87058,
+          -343.56825,
+          -1877.06576
+        ]
+      ],
+      "carrier_camera": [
+        65.15499,
+        26.68333,
+        [
+          355.15499,
+          -71.64072,
+          652.98004
+        ]
+      ],
+      "carrier_hero": [
+        55,
+        26.38333,
+        [
+          345,
+          -119.72638,
+          646.41769
+        ]
+      ],
+      "frigate_camera": [
+        451.45469,
+        31.46667,
+        [
+          -341.25423,
+          399.23572,
+          -264.00218
+        ]
+      ],
+      "frigate_hero": [
+        448.96868,
+        31.33333,
+        [
+          -339.05803,
+          397.7659,
+          -263.87713
+        ]
+      ],
+      "escort_camera": [
+        687.4053,
+        35.73333,
+        [
+          -717.11503,
+          -278.57801,
+          -255.63568
+        ]
+      ],
+      "escort_hero": [
+        664.19726,
+        35.76667,
+        [
+          -693.10052,
+          -276.0722,
+          -260.17376
+        ]
+      ],
+      "swarm_camera": [
+        54.85775,
+        34.53333,
+        [
+          "warden",
+          14
+        ]
+      ],
+      "swarm_hero": [
+        78.11338,
+        33,
+        [
+          "warden",
+          14
+        ]
+      ],
+      "ice_camera": [
+        8.20178,
+        4.91667,
+        [
+          53.66507,
+          31.50187,
+          -354.44186,
+          0.18281
+        ]
+      ],
+      "ice_hero": [
+        12.97846,
+        0.35,
+        [
+          16,
+          -16,
+          -55,
+          9.65
+        ]
+      ],
+      "ice_sightline": [
+        7.36537,
+        4.98333,
+        [
+          42.9289,
+          9.97836,
+          -401.09543,
+          2.01443
+        ]
+      ],
+      "flagship_camera": [
+        23.80716,
+        34.73333,
+        [
+          390.57663,
+          41.24695,
+          866.60431
+        ]
+      ],
+      "flagship_hero": [
+        31.66824,
+        33.48333,
+        [
+          213.76213,
+          -196.44398,
+          -465.70331
+        ]
+      ],
+      "missile_camera": [
+        22.24233,
+        35.71667,
+        [
+          "missile",
+          1
+        ]
+      ],
+      "missile_hero": [
+        22.11754,
+        32.11667,
+        [
+          "missile",
+          29
+        ]
+      ],
+      "corridor_hero": [
+        45.7251,
+        34.75,
+        [
+          323.00669,
+          19.2749,
+          853.75174
+        ]
+      ],
+      "corridor_camera": [
+        25.21973,
+        34.71667,
+        [
+          391.75577,
+          39.78027,
+          846.76179
+        ]
+      ]
+    },
+    "potentialInternalSwarmCrossings": {}
+  },
+  "sync": {
+    "invalid": [],
+    "counts": {
+      "pd": 1698,
+      "engine": 32,
+      "tracer": 1877,
+      "impact": 360,
+      "missile": 359,
+      "explosion": 42,
+      "rcs": 12,
+      "vent": 5,
+      "laser": 3,
+      "burn": 3,
+      "rail": 7,
+      "damage": 2,
+      "reactor": 1
+    },
+    "unmatched": [],
+    "cueMisses": [],
+    "cueOffClock": [],
+    "strikeSamples": [
+      {
+        "release": 34.31,
+        "seen": 58,
+        "total": 58
+      },
+      {
+        "release": 34.56,
+        "seen": 51,
+        "total": 51
+      }
+    ],
+    "orbitalFiringProjections": {
+      "visibleRounds": 1863,
+      "visibleMissiles": 239,
+      "intersections": 357
+    },
+    "layerHeights": [
+      [
+        21.37,
+        7129.36633
+      ],
+      [
+        22.88,
+        40031.44281
+      ],
+      [
+        23.98,
+        95000
+      ],
+      [
+        24.27,
+        117672.55948
+      ],
+      [
+        25.4,
+        250661.30397
+      ],
+      [
+        27,
+        350000
+      ]
+    ],
+    "measurements": {
+      "bayFraction": {
+        "min": 1,
+        "max": 1,
+        "minTime": 34.31,
+        "maxTime": 34.31
+      },
+      "muzzleError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 3.35,
+        "maxTime": 3.35
+      },
+      "recoilAgainstTrack": {
+        "min": 5.6,
+        "max": 18,
+        "minTime": 32.65,
+        "maxTime": 3.35
+      },
+      "spinalMissDistance": {
+        "min": 81.7755,
+        "max": 2193.27115,
+        "minTime": 32.65,
+        "maxTime": 3.35
+      },
+      "lavaContactError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 9.6,
+        "maxTime": 9.6
+      },
+      "explosionContactError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 19.4,
+        "maxTime": 19.4
+      },
+      "noseRailError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 30.67,
+        "maxTime": 30.67
+      },
+      "coreError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 37.1,
+        "maxTime": 37.1
+      },
+      "launchRailError": {
+        "min": 0,
+        "max": 0,
+        "minTime": 27.77011,
+        "maxTime": 27.77011
+      },
+      "coldFlipThrottle": {
+        "min": 0,
+        "max": 0,
+        "minTime": 25.16667,
+        "maxTime": 1.05
+      },
+      "coldFlipAcceleration": {
+        "min": 0,
+        "max": 0.00001,
+        "minTime": 1.06667,
+        "maxTime": 25.6
+      },
+      "ascentSpeed": {
+        "min": 300.00218,
+        "max": 129877.28381,
+        "minTime": 20,
+        "maxTime": 25.2
+      },
+      "ascentG": {
+        "min": 0,
+        "max": 38934.82565,
+        "minTime": 25.2,
+        "maxTime": 26.16667
+      },
+      "fleetAcceleration": {
+        "min": 0,
+        "max": 2203.76768,
+        "minTime": 27.5,
+        "maxTime": 34.33333
+      },
+      "angleOfPoweredAcceleration": {
+        "min": 0.32233,
+        "max": 138.38317,
+        "minTime": 30.86667,
+        "maxTime": 34.13333
+      },
+      "approachAcceleration": {
+        "min": 35.44636,
+        "max": 756.78064,
+        "minTime": 29.68333,
+        "maxTime": 33.1
+      }
+    },
+    "track": [
+      {
+        "tag": "release",
+        "t": 46,
+        "uv": [
+          0.52784,
+          0.19273
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 46.6375,
+        "uv": [
+          0.27964,
+          0.22353
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 47.275,
+        "uv": [
+          0.23304,
+          0.18921
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 47.9125,
+        "uv": [
+          0.17572,
+          0.08788
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 48.4225,
+        "uv": [
+          0.34367,
+          -0.08677
+        ],
+        "visible": false
+      },
+      {
+        "tag": "strike",
+        "t": 48.55,
+        "uv": [
+          0.52339,
+          -0.1643
+        ],
+        "visible": false
+      },
+      {
+        "tag": "thumbnail projectile",
+        "t": 48,
+        "uv": [
+          0.17716,
+          0.0705
+        ],
+        "visible": true
+      },
+      {
+        "tag": "release",
+        "t": 46,
+        "uv": [
+          -3.19249,
+          0.60457
+        ],
+        "visible": false
+      },
+      {
+        "tag": "flight",
+        "t": 46.675,
+        "uv": [
+          76.2828,
+          -9.32807
+        ],
+        "visible": false
+      },
+      {
+        "tag": "flight",
+        "t": 47.35,
+        "uv": [
+          2.84108,
+          -0.03153
+        ],
+        "visible": false
+      },
+      {
+        "tag": "flight",
+        "t": 48.025,
+        "uv": [
+          0.78018,
+          0.13973
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 48.565,
+        "uv": [
+          0.37542,
+          0.20061
+        ],
+        "visible": true
+      },
+      {
+        "tag": "strike",
+        "t": 48.7,
+        "uv": [
+          0.39625,
+          0.24286
+        ],
+        "visible": true
+      },
+      {
+        "tag": "thumbnail projectile",
+        "t": 48,
+        "uv": [
+          0.81922,
+          0.13565
+        ],
+        "visible": true
+      },
+      {
+        "tag": "release",
+        "t": 34.31,
+        "uv": [
+          0.35843,
+          0.52089
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 34.55,
+        "uv": [
+          0.53657,
+          0.6544
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 34.79,
+        "uv": [
+          0.67212,
+          0.51729
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 35.03,
+        "uv": [
+          0.53596,
+          0.40497
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 35.222,
+        "uv": [
+          0.41717,
+          0.39274
+        ],
+        "visible": true
+      },
+      {
+        "tag": "strike",
+        "t": 35.27,
+        "uv": [
+          0.39101,
+          0.39732
+        ],
+        "visible": true
+      },
+      {
+        "tag": "release",
+        "t": 34.56,
+        "uv": [
+          0.38073,
+          0.52121
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 34.7725,
+        "uv": [
+          0.46666,
+          0.54602
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 34.985,
+        "uv": [
+          0.46226,
+          0.44371
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 35.1975,
+        "uv": [
+          0.37067,
+          0.40783
+        ],
+        "visible": true
+      },
+      {
+        "tag": "flight",
+        "t": 35.3675,
+        "uv": [
+          0.2965,
+          0.42272
+        ],
+        "visible": true
+      },
+      {
+        "tag": "strike",
+        "t": 35.41,
+        "uv": [
+          0.28209,
+          0.42727
+        ],
+        "visible": true
+      },
+      {
+        "tag": "spinal muzzle",
+        "t": 3.35,
+        "uv": [
+          0.48039,
+          0.33584
+        ],
+        "visible": true
+      },
+      {
+        "tag": "lava",
+        "t": 9.6,
+        "uv": [
+          0.34261,
+          0.60599
+        ],
+        "visible": true
+      },
+      {
+        "tag": "explosion",
+        "t": 19.4,
+        "uv": [
+          0.70664,
+          0.46787
+        ],
+        "visible": true
+      },
+      {
+        "tag": "laser scatter",
+        "t": 29.5,
+        "uv": [
+          1.77225,
+          0.07919
+        ],
+        "visible": false
+      },
+      {
+        "tag": "rail impact",
+        "t": 30.85,
+        "uv": [
+          0.95785,
+          0.3434
+        ],
+        "visible": true
+      },
+      {
+        "tag": "rail impact",
+        "t": 31.22,
+        "uv": [
+          0.66306,
+          0.50022
+        ],
+        "visible": true
+      },
+      {
+        "tag": "laser scatter",
+        "t": 31.41,
+        "uv": [
+          0.7162,
+          0.33237
+        ],
+        "visible": true
+      },
+      {
+        "tag": "spinal muzzle",
+        "t": 32.65,
+        "uv": [
+          0.39423,
+          0.45817
+        ],
+        "visible": true
+      },
+      {
+        "tag": "laser scatter",
+        "t": 35.81,
+        "uv": [
+          0.35278,
+          0.44679
+        ],
+        "visible": true
+      },
+      {
+        "tag": "reactor peak",
+        "t": 37.3,
+        "uv": [
+          0.30453,
+          0.38434
+        ],
+        "visible": true
+      },
+      {
+        "tag": "first bay exit",
+        "t": 27.77011,
+        "uv": [
+          0.76068,
+          0.35508
+        ],
+        "visible": true
+      },
+      {
+        "tag": "first bay exit",
+        "t": 27.86011,
+        "uv": [
+          1.18817,
+          0.32135
+        ],
+        "visible": false
+      }
+    ]
+  }
+}

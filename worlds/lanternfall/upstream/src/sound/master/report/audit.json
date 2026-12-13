@@ -1,0 +1,60 @@
+{
+  "cues": {
+    "hull": 64,
+    "story": 18,
+    "air": 13
+  },
+  "samplesPerFrame": 800,
+  "measuredAAC": {
+    "minimumDuringHoldLUFS": -40.421,
+    "holdWindowEnd": 26.8,
+    "globalMomentaryMaxLUFS": -9.827,
+    "peakWindowEnd": 38.6,
+    "reveal400msLUFS": -11.37
+  },
+  "pcmJoin": {
+    "delta": [
+      0.0171,
+      0.0215
+    ],
+    "stepVsLocalRMS": [
+      1.0102,
+      1.243
+    ],
+    "percentile100ms": [
+      68.5143,
+      79.4124
+    ]
+  },
+  "aacJoin": {
+    "delta": [
+      0.0044,
+      0.0236
+    ],
+    "stepVsLocalRMS": [
+      0.2643,
+      1.3863
+    ],
+    "percentile100ms": [
+      20.4626,
+      84.2467
+    ]
+  },
+  "stereo": {
+    "monoChangeDB": -0.5157,
+    "phoneBandMonoChangeDB": -0.8325,
+    "channelCorrelation": 0.7761
+  },
+  "aacPowerPercent": {
+    "0-25 Hz": 0.0799,
+    "25-80 Hz": 21.0182,
+    "80-200 Hz": 20.9499,
+    "200-500 Hz": 30.6915,
+    "500-1000 Hz": 20.5271,
+    "1000-2000 Hz": 5.6276,
+    "2000-5000 Hz": 0.8055,
+    "5000-9000 Hz": 0.2781,
+    "9000-24000 Hz": 0.0221
+  },
+  "cueHash": "f6642ad8ba7542e1a5b4c3643e771ed17e26b0210ac768dee92034366d823598"
+}

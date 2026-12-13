@@ -1,0 +1,27 @@
+{
+  "source": "lanternfall.m4a",
+  "stream": {
+    "codec_name": "aac",
+    "profile": "LC",
+    "sample_rate": "48000",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "time_base": "1/48000",
+    "start_time": "0.000000",
+    "duration_ts": 2304000,
+    "duration": "48.000000",
+    "bit_rate": "319243"
+  },
+  "integratedLUFS": -14.009,
+  "loudnessRangeLU": 6.09,
+  "samplePeakDBFS": -1.6448,
+  "ebuTruePeakDBTP": -1.6289,
+  "loopTruePeakDBTP": -1.6297,
+  "truePeakDBTP": -1.6289,
+  "framesPerChannel": 2304000,
+  "durationSeconds": 48,
+  "seamStepDBFS": -32.5505,
+  "pcmSHA256": "a68f3b661b22f85fcfb7811e2d8b297aa8bb72b29a009494499a943fefdd1502",
+  "pass": true,
+  "method": "Decoded AAC. EBU R128 metadata at 100 ms. True peak is the larger of EBU R128, sample peak and 4x resampling across the loop boundary."
+}

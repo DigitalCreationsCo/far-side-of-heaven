@@ -1,0 +1,20 @@
+{
+  "name": "Vespera, the Floating City",
+  "authors": [{ "name": "Zach Miller (millZach)", "url": "https://github.com/millZach" }],
+  "source": {
+    "repo": "https://github.com/millZach/agent-demos",
+    "url": "https://github.com/millZach/agent-demos/tree/main/prompts/vespera-floating-city",
+    "commit": "55b88432c4d585ce4eb5fc831fd9c0f514e765a5",
+    "path": "prompts/vespera-floating-city/generations/gpt-6.3-astra-codex-v2/film",
+    "license": "MIT"
+  },
+  "credits": [
+    "Built with GPT-6.3 Astra in Codex.",
+    "Sky: Poly Haven \"Wasteland Clouds Puresky\" (CC0). Cliff textures: Poly Haven \"Rock Face 03\" (CC0)."
+  ],
+  "biome": ["city", "island", "water", "sky", "dusk"],
+  "unitsPerMeter": 0.24,
+  "halfSize": 470,
+  "origin": [0, 0],
+  "yaw": 0
+}

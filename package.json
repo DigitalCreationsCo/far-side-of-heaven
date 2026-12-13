@@ -1,0 +1,18 @@
+{
+  "name": "colonies",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "One walkable world stitched from three.js worlds made by different builders.",
+  "scripts": {
+    "dev": "python3 scripts/serve.py 5173",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "check:worlds": "node scripts/check-worlds.mjs",
+    "vendor:three": "node scripts/vendor-three.mjs"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^4.1.10",
+    "vitest": "^4.1.10"
+  }
+}

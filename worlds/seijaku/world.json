@@ -1,0 +1,10 @@
+{
+  "name": "Seijaku",
+  "authors": [{ "name": "Meng To", "url": "https://github.com/MengTo" }],
+  "source": { "repo": "https://github.com/MengTo/seijaku", "commit": "e0cb3b5f2d5d034297ef6080961f217242f01aef",
+    "license": "no license granted: permission from the author pending" },
+  "credits": ["A Kyoto residence walk. Instrument Serif and Inter fonts (OFL), meshoptimizer (MIT)."],
+  "biome": ["house", "garden", "japan", "nature", "interior"],
+  "unitsPerMeter": 1,
+  "halfSize": 28
+}

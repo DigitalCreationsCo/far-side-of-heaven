@@ -1,0 +1,24 @@
+THE NARROWS
+
+Stereo sound design incorporates the following recordings. Excerpts have been trimmed, retimed, filtered, panned and mixed with synthesized wind, rain, water and hull sounds.
+
+“Thunder, Very Close, Rain, 01.wav” by InspectorJ (www.jshaw.co.uk)
+https://opengameart.org/content/thunder-very-close-rain-01
+Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+
+“Thunder / Lightning Ambience - Field Recording” by Gregor Quendel
+https://opengameart.org/content/thunder-lightning-ambience-field-recording
+Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+“Ocean splash” by Thimras
+https://opengameart.org/content/ocean-splash
+“Beach Ocean Waves” by jasinski, excerpts by qubodup
+https://opengameart.org/content/beach-ocean-waves
+“Tree Creaking” by Department64, edited by AntumDeluge
+https://opengameart.org/content/tree-creaking
+CC0 Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The distant sky and mountain panorama was generated using the built-in ImageGen tool. The foreground, character and weather effects are rendered in Three.js.

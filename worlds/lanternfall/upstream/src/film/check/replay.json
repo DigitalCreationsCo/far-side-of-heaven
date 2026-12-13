@@ -1,0 +1,261 @@
+{
+  "info": {
+    "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 (0x00002204) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "used": [
+      "fighters",
+      "warden",
+      "hollow",
+      "planets",
+      "atmosphere",
+      "sky",
+      "vfx",
+      "film"
+    ],
+    "proxies": [],
+    "width": 1620,
+    "height": 2025,
+    "quality": "final"
+  },
+  "frames": [
+    {
+      "t": 0,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 0,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 0.79,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 7.92,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 11,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 14.44,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 17.23,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 23.98,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 26.2,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 27.4,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 29.22,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 31.5,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 34.75,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 38.25,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 43.9,
+      "match": null,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 47.983333333333334,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 38.25,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 0.79,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 31.5,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 23.98,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 43.9,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 14.44,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 34.75,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 17.23,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 29.22,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 27.4,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 11,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 7.92,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 26.2,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    },
+    {
+      "t": 48,
+      "match": true,
+      "changed": 0,
+      "maxDelta": 0,
+      "rms": 0,
+      "glError": 0
+    }
+  ]
+}

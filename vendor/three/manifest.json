@@ -1,0 +1,18 @@
+{
+  "version": "0.187.0",
+  "addons": [
+    "environments/RoomEnvironment.js",
+    "geometries/ConvexGeometry.js",
+    "geometries/RoundedBoxGeometry.js",
+    "lights/RectAreaLightUniformsLib.js",
+    "loaders/GLTFLoader.js",
+    "objects/Reflector.js",
+    "postprocessing/EffectComposer.js",
+    "postprocessing/GTAOPass.js",
+    "postprocessing/RenderPass.js",
+    "postprocessing/ShaderPass.js",
+    "postprocessing/UnrealBloomPass.js",
+    "utils/BufferGeometryUtils.js",
+    "utils/SkeletonUtils.js"
+  ]
+}

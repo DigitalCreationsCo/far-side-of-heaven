@@ -1,0 +1,758 @@
+{
+  "cueHash": "f6642ad8ba7542e1a5b4c3643e771ed17e26b0210ac768dee92034366d823598",
+  "cueCount": 95,
+  "pcmSHA256": "02958b224d1d51839b7e24a125ad29808f7fc10f3fdd31a83091939047269168",
+  "repeatVerified": true,
+  "options": {
+    "sampleRate": 48000,
+    "duration": 48
+  },
+  "tracks": {
+    "score": {
+      "samples": 2304000,
+      "firstSample": 0,
+      "lastSample": 2303999,
+      "lufs": -16.4674,
+      "rmsDBFS": -18.5425,
+      "samplePeakDBFS": -0.793,
+      "stereoCorrelation": 0.7264,
+      "monoLossDB": -0.6389,
+      "seamDelta": [
+        -0.017537571489810944,
+        0.015707097947597504
+      ]
+    },
+    "hull": {
+      "samples": 2304000,
+      "firstSample": 0,
+      "lastSample": 2303999,
+      "lufs": -23.5521,
+      "rmsDBFS": -25.072,
+      "samplePeakDBFS": -0.9339,
+      "stereoCorrelation": 0.9279,
+      "monoLossDB": -0.1602,
+      "seamDelta": [
+        0.002564782276749611,
+        0.002517980057746172
+      ]
+    },
+    "air": {
+      "samples": 2304000,
+      "firstSample": 580801,
+      "lastSample": 1105599,
+      "lufs": -20.4908,
+      "rmsDBFS": -29.2744,
+      "samplePeakDBFS": -4.862,
+      "stereoCorrelation": 0.8551,
+      "monoLossDB": -0.327,
+      "seamDelta": [
+        0,
+        0
+      ]
+    },
+    "fold": {
+      "samples": 2304000,
+      "firstSample": 218401,
+      "lastSample": 1989599,
+      "lufs": -21.6559,
+      "rmsDBFS": -35.2136,
+      "samplePeakDBFS": -9.8325,
+      "stereoCorrelation": 0.8562,
+      "monoLossDB": -0.3243,
+      "seamDelta": [
+        0,
+        0
+      ]
+    },
+    "master": {
+      "samples": 2304000,
+      "firstSample": 0,
+      "lastSample": 2303999,
+      "lufs": -14.0005,
+      "rmsDBFS": -15.9418,
+      "samplePeakDBFS": -1.7,
+      "stereoCorrelation": 0.7757,
+      "monoLossDB": -0.5165,
+      "seamDelta": [
+        -0.017071455717086792,
+        0.021543538197875023
+      ]
+    }
+  },
+  "mastering": {
+    "before": -15.403728033509651,
+    "gainDB": 1.5030656732840875,
+    "maxGR": 3.145536184310913,
+    "reducedMs": 2351,
+    "pass": 3,
+    "after": -14.000482262072024,
+    "ceiling": -1.7
+  },
+  "cues": [
+    {
+      "t": 0,
+      "type": "engine",
+      "strength": 0.74,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 0.16666666666666666,
+      "type": "rcs",
+      "strength": 0.45,
+      "pan": -0.6,
+      "source": "hull"
+    },
+    {
+      "t": 0.7,
+      "type": "ice",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 0.7833333333333333,
+      "type": "ping",
+      "strength": 0.54,
+      "pan": -0.76,
+      "source": "hull"
+    },
+    {
+      "t": 0.8833333333333333,
+      "type": "ping",
+      "strength": 0.33,
+      "pan": -0.26,
+      "source": "hull"
+    },
+    {
+      "t": 0.9833333333333333,
+      "type": "ping",
+      "strength": 0.28,
+      "pan": 0.6,
+      "source": "hull"
+    },
+    {
+      "t": 1.0333333333333334,
+      "type": "rcs",
+      "strength": 0.85,
+      "pan": -0.58,
+      "source": "hull"
+    },
+    {
+      "t": 1.3333333333333333,
+      "type": "creak",
+      "strength": 0.68,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 1.7333333333333334,
+      "type": "rcs",
+      "strength": 0.65,
+      "pan": 0.67,
+      "source": "hull"
+    },
+    {
+      "t": 2.0166666666666666,
+      "type": "burn",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 2.3666666666666667,
+      "type": "creak",
+      "strength": 0.74,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 3.35,
+      "type": "spinal",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 3.6,
+      "type": "engine",
+      "strength": 0.36,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 4.55,
+      "type": "fold",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 5,
+      "type": "moon",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 5.366666666666666,
+      "type": "engine",
+      "strength": 0.74,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 6.233333333333333,
+      "type": "ping",
+      "strength": 0.32,
+      "pan": 0.36,
+      "source": "hull"
+    },
+    {
+      "t": 6.416666666666667,
+      "type": "rcs",
+      "strength": 0.53,
+      "pan": -0.65,
+      "source": "hull"
+    },
+    {
+      "t": 7.316666666666666,
+      "type": "rcs",
+      "strength": 0.68,
+      "pan": 0.54,
+      "source": "hull"
+    },
+    {
+      "t": 7.683333333333334,
+      "type": "ping",
+      "strength": 0.51,
+      "pan": 0.73,
+      "source": "hull"
+    },
+    {
+      "t": 7.85,
+      "type": "enemyHit",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 8.083333333333334,
+      "type": "ping",
+      "strength": 0.27,
+      "pan": 0.61,
+      "source": "hull"
+    },
+    {
+      "t": 8.433333333333334,
+      "type": "creak",
+      "strength": 0.48,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 9.6,
+      "type": "lava",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 10.066666666666666,
+      "type": "burn",
+      "strength": 0.64,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 10.55,
+      "type": "fold",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 11,
+      "type": "orbit",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 11.716666666666667,
+      "type": "rcs",
+      "strength": 0.74,
+      "pan": 0.47,
+      "source": "hull"
+    },
+    {
+      "t": 12.1,
+      "type": "entry",
+      "strength": 0.8,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 12.75,
+      "type": "creak",
+      "strength": 0.69,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 13.483333333333333,
+      "type": "creak",
+      "strength": 0.85,
+      "pan": 0.3,
+      "source": "hull"
+    },
+    {
+      "t": 14,
+      "type": "cloud",
+      "strength": 0.89,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 14.083333333333334,
+      "type": "rain",
+      "strength": 0.97,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 14.433333333333334,
+      "type": "thunder",
+      "strength": 0.78,
+      "pan": -0.64,
+      "source": "air"
+    },
+    {
+      "t": 15.233333333333333,
+      "type": "thunder",
+      "strength": 0.95,
+      "pan": 0.48,
+      "source": "air"
+    },
+    {
+      "t": 15.516666666666667,
+      "type": "creak",
+      "strength": 0.88,
+      "pan": -0.3,
+      "source": "hull"
+    },
+    {
+      "t": 15.766666666666667,
+      "type": "thunder",
+      "strength": 0.54,
+      "pan": 0.14,
+      "source": "air"
+    },
+    {
+      "t": 16.116666666666667,
+      "type": "boom",
+      "strength": 0.79,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 16.366666666666667,
+      "type": "sea",
+      "strength": 0.89,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 17.233333333333334,
+      "type": "spray",
+      "strength": 0.56,
+      "pan": -0.68,
+      "source": "air"
+    },
+    {
+      "t": 18.366666666666667,
+      "type": "spray",
+      "strength": 0.72,
+      "pan": 0.58,
+      "source": "air"
+    },
+    {
+      "t": 19.4,
+      "type": "fireball",
+      "strength": 0.98,
+      "pan": 0.58,
+      "source": "air"
+    },
+    {
+      "t": 19.683333333333334,
+      "type": "ping",
+      "strength": 0.51,
+      "pan": 0.73,
+      "source": "hull"
+    },
+    {
+      "t": 20,
+      "type": "burn",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 20.3,
+      "type": "creak",
+      "strength": 0.94,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 20.683333333333334,
+      "type": "boom",
+      "strength": 1,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 21.366666666666667,
+      "type": "cloud",
+      "strength": 0.5,
+      "pan": 0,
+      "source": "air"
+    },
+    {
+      "t": 22.883333333333333,
+      "type": "contrailEnd",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 23.983333333333334,
+      "type": "airglow",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 24.266666666666666,
+      "type": "aurora",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 25.15,
+      "type": "rcs",
+      "strength": 0.07,
+      "pan": 0.23,
+      "source": "hull"
+    },
+    {
+      "t": 25.183333333333334,
+      "type": "engine",
+      "strength": 0.31,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 25.716666666666665,
+      "type": "rcs",
+      "strength": 0.07,
+      "pan": -0.19,
+      "source": "hull"
+    },
+    {
+      "t": 25.833333333333332,
+      "type": "breath",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 26.4,
+      "type": "rcs",
+      "strength": 0.44,
+      "pan": -0.41,
+      "source": "hull"
+    },
+    {
+      "t": 26.816666666666666,
+      "type": "rcs",
+      "strength": 0.07,
+      "pan": 0.23,
+      "source": "hull"
+    },
+    {
+      "t": 27,
+      "type": "battle",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 27.316666666666666,
+      "type": "burn",
+      "strength": 0.77,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 27.683333333333334,
+      "type": "launch",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 28.516666666666666,
+      "type": "rcs",
+      "strength": 0.41,
+      "pan": 0.52,
+      "source": "hull"
+    },
+    {
+      "t": 29.483333333333334,
+      "type": "ping",
+      "strength": 0.69,
+      "pan": -0.64,
+      "source": "hull"
+    },
+    {
+      "t": 29.733333333333334,
+      "type": "ping",
+      "strength": 0.27,
+      "pan": 0.26,
+      "source": "hull"
+    },
+    {
+      "t": 30.666666666666668,
+      "type": "rail",
+      "strength": 0.89,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 31.033333333333335,
+      "type": "rail",
+      "strength": 0.78,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 31.433333333333334,
+      "type": "rcs",
+      "strength": 0.84,
+      "pan": 0.49,
+      "source": "hull"
+    },
+    {
+      "t": 31.983333333333334,
+      "type": "burn",
+      "strength": 0.86,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 32.63333333333333,
+      "type": "rcs",
+      "strength": 0.52,
+      "pan": -0.26,
+      "source": "hull"
+    },
+    {
+      "t": 32.65,
+      "type": "spinal",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 32.833333333333336,
+      "type": "creak",
+      "strength": 0.64,
+      "pan": 0.42,
+      "source": "hull"
+    },
+    {
+      "t": 33.43333333333333,
+      "type": "rcs",
+      "strength": 0.69,
+      "pan": -0.55,
+      "source": "hull"
+    },
+    {
+      "t": 33.766666666666666,
+      "type": "bay",
+      "strength": 0.65,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 34.31666666666667,
+      "type": "missile",
+      "strength": 0.85,
+      "pan": -0.31,
+      "source": "hull"
+    },
+    {
+      "t": 34.56666666666667,
+      "type": "missile",
+      "strength": 0.94,
+      "pan": 0.32,
+      "source": "hull"
+    },
+    {
+      "t": 34.93333333333333,
+      "type": "rcs",
+      "strength": 0.97,
+      "pan": -0.58,
+      "source": "hull"
+    },
+    {
+      "t": 35.266666666666666,
+      "type": "driveHit",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 35.43333333333333,
+      "type": "burn",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 35.88333333333333,
+      "type": "ping",
+      "strength": 0.64,
+      "pan": -0.39,
+      "source": "hull"
+    },
+    {
+      "t": 36.13333333333333,
+      "type": "creak",
+      "strength": 0.69,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 37.1,
+      "type": "reactor",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 37.3,
+      "type": "breakup",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 37.96666666666667,
+      "type": "ping",
+      "strength": 0.84,
+      "pan": 0.58,
+      "source": "hull"
+    },
+    {
+      "t": 38.18333333333333,
+      "type": "ping",
+      "strength": 0.48,
+      "pan": -0.69,
+      "source": "hull"
+    },
+    {
+      "t": 38.416666666666664,
+      "type": "ping",
+      "strength": 0.58,
+      "pan": -0.57,
+      "source": "hull"
+    },
+    {
+      "t": 38.71666666666667,
+      "type": "creak",
+      "strength": 0.71,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 39.3,
+      "type": "rcs",
+      "strength": 0.53,
+      "pan": -0.65,
+      "source": "hull"
+    },
+    {
+      "t": 39.78333333333333,
+      "type": "burn",
+      "strength": 0.82,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 40.55,
+      "type": "fold",
+      "strength": 1,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 41,
+      "type": "return",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 41.6,
+      "type": "engine",
+      "strength": 0.58,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 42.833333333333336,
+      "type": "creak",
+      "strength": 0.49,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 43.9,
+      "type": "rcs",
+      "strength": 0.49,
+      "pan": 0.53,
+      "source": "hull"
+    },
+    {
+      "t": 45.13333333333333,
+      "type": "burn",
+      "strength": 0.74,
+      "pan": 0,
+      "source": "hull"
+    },
+    {
+      "t": 46,
+      "type": "incoming",
+      "strength": 1,
+      "pan": 0,
+      "source": "story"
+    },
+    {
+      "t": 46.63333333333333,
+      "type": "ping",
+      "strength": 0.43,
+      "pan": -0.78,
+      "source": "hull"
+    },
+    {
+      "t": 47.43333333333333,
+      "type": "rcs",
+      "strength": 0.48,
+      "pan": 0.68,
+      "source": "hull"
+    }
+  ]
+}

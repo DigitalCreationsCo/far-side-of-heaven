@@ -1,0 +1,22 @@
+name: check
+on: [pull_request, push]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run check:worlds
+      - run: npm test
+      - name: A pull request that adds a world only touches its own folder and the registry
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}"...HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qv '^worlds/'; then echo "::notice::This PR changes the host; it needs a maintainer review."; fi
+          size=$(git diff --name-only "origin/${{ github.base_ref }}"...HEAD -- worlds | xargs -r du -cb 2>/dev/null | tail -1 | cut -f1)
+          echo "world files: ${size:-0} bytes"
+          if [ "${size:-0}" -gt 31457280 ]; then echo "::error::Worlds must stay under 30 MB. Compress textures or load large assets from a CDN."; exit 1; fi
