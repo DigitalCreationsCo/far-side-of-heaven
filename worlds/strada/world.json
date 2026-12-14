@@ -1,0 +1,18 @@
+{
+  "name": "Strada: Lago di Sera",
+  "authors": [{ "name": "Leonxlnx and Strada contributors", "url": "https://github.com/Leonxlnx/Strada" }],
+  "source": {
+    "repo": "https://github.com/Leonxlnx/Strada",
+    "commit": "2b7710444ad44028f7c896d8e9ce86f0b7cb0c6a",
+    "license": "MIT"
+  },
+  "credits": [
+    "Reduced walking port of the Lago di Sera and first viaduct section of the 24 km driving game.",
+    "Procedural route, corridor, vegetation, lake, ridge, sky and water systems are original Strada systems; driving, cars, cockpit, audio and HUD are omitted."
+  ],
+  "biome": ["mountain", "lake", "road", "forest", "viaduct", "afternoon"],
+  "unitsPerMeter": 1,
+  "halfSize": 325,
+  "origin": [51.72, -477.75],
+  "yaw": 0.161
+}

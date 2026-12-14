@@ -1,0 +1,175 @@
+{
+  "version": "street-slots.v1",
+  "moduleId": "mod_base_street",
+  "defaultPreset": "dusk_wet",
+  "coordinateSystem": {
+    "standard": "glTF 2.0",
+    "handedness": "right-handed",
+    "upAxis": "+Y",
+    "forwardAxis": "-Z",
+    "units": "meters",
+    "roadCenterlineY": -0.16,
+    "sidewalkSurfaceY": 0.0,
+    "curbHeight": 0.16,
+    "roadWidth": 10.4,
+    "sidewalkWidth": 3.6,
+    "facadePlaneWestX": -8.8,
+    "facadePlaneEastX": 8.8,
+    "streetSpanZ": [11.0, -34.0],
+    "curve": {
+      "straightEndZ": -34.0,
+      "transitionEndZ": -34.0,
+      "eastwardShiftX": 0.0
+    }
+  },
+  "slots": [
+    {
+      "id": "slot_convenience_store",
+      "nodeName": "slot_convenience_store",
+      "proxyNodeName": "proxy_convenience_store",
+      "moduleId": "mod_convenience_store",
+      "moduleUrl": "/worlds/assets/mercer/mod_convenience_store.glb",
+      "side": "west",
+      "position": [-8.8, 0.0, -2.5],
+      "rotationEulerRad": [0.0, 1.5707963267948966, 0.0],
+      "dimensions": {
+        "width": 8.0,
+        "depth": 7.0,
+        "height": 3.4
+      },
+      "worldBounds": {
+        "min": [-15.8, 0.0, -6.5],
+        "max": [-8.8, 3.4, 1.5]
+      },
+      "localOriginSpec": "Threshold floor center (Y=0), facade plane (Z=0), +Z toward street (+X world), -Z into interior (-X world)",
+      "upperStructureNotes": "4-story peeling brick/plaster corner tenement above Y=3.4m with recessed windows and AC units",
+      "emissiveHooks": ["emissive_neon_247", "light_cove"]
+    },
+    {
+      "id": "slot_bank_lobby",
+      "nodeName": "slot_bank_lobby",
+      "proxyNodeName": "proxy_bank_lobby",
+      "moduleId": "mod_bank_lobby",
+      "moduleUrl": "/worlds/assets/mercer/mod_bank_lobby.glb",
+      "side": "west",
+      "position": [-8.8, 0.0, -12.0],
+      "rotationEulerRad": [0.0, 1.5707963267948966, 0.0],
+      "dimensions": {
+        "width": 11.0,
+        "depth": 9.5,
+        "height": 5.2
+      },
+      "worldBounds": {
+        "min": [-18.3, 0.0, -17.5],
+        "max": [-8.8, 5.2, -6.5]
+      },
+      "localOriginSpec": "Bronze double-door threshold center (Y=0), outer column plane (Z=0), +Z toward street (+X world), -Z into lobby (-X world)",
+      "upperStructureNotes": "Upper neoclassical limestone entablature/cornice above Y=5.2m, rear penthouse, HVAC, and iconic NYC wooden rooftop water tower",
+      "emissiveHooks": ["emissive_bank_interior", "emissive_bank_sconces"]
+    },
+    {
+      "id": "slot_afterglow_bar",
+      "nodeName": "slot_afterglow_bar",
+      "proxyNodeName": "proxy_afterglow_bar",
+      "moduleId": "mod_afterglow_bar",
+      "moduleUrl": "/worlds/assets/mercer/mod_afterglow_bar.glb",
+      "side": "east",
+      "position": [8.8, 0.0, -2.75],
+      "rotationEulerRad": [0.0, -1.5707963267948966, 0.0],
+      "dimensions": {
+        "width": 8.5,
+        "depth": 9.0,
+        "height": 3.5
+      },
+      "worldBounds": {
+        "min": [8.8, 0.0, -7.0],
+        "max": [17.8, 3.5, 1.5]
+      },
+      "localOriginSpec": "Front door threshold center (Y=0), brick pier plane (Z=0), +Z toward street (-X world, patio extends to +1.7m), -Z into bar (+X world)",
+      "upperStructureNotes": "4-story dark weathered brown-red brick tenement above Y=3.5m with black wrought-iron Z-pattern fire escapes",
+      "emissiveHooks": ["emissive_sign_afterglow", "emissive_bar_interior"]
+    }
+  ],
+  "dryShelters": [
+    {
+      "id": "overpass_main_deck",
+      "minX": -14.0,
+      "maxX": 14.0,
+      "minZ": -38.8,
+      "maxZ": -30.8
+    },
+    {
+      "id": "awning_afterglow",
+      "minX": 6.8,
+      "maxX": 9.2,
+      "minZ": -7.0,
+      "maxZ": 1.6
+    },
+    {
+      "id": "awning_grocer_west",
+      "minX": -9.2,
+      "maxX": -6.7,
+      "minZ": -31.5,
+      "maxZ": -17.6
+    },
+    {
+      "id": "awning_laundry_east",
+      "minX": 6.8,
+      "maxX": 9.2,
+      "minZ": -31.5,
+      "maxZ": -12.0
+    },
+    {
+      "id": "bus_shelter_west",
+      "minX": -7.3,
+      "maxX": -5.3,
+      "minZ": -18.2,
+      "maxZ": -13.6
+    }
+  ],
+  "atmospherePresets": ["dusk_wet", "golden_afternoon", "day_clear", "night_rain"],
+  "cameraPresets": {
+    "01_aerial": {
+      "label": "01 Aerial Masterplan (45 deg)",
+      "position": [0.5, 17.5, 22.0],
+      "target": [0.0, 3.2, -16.0],
+      "fov": 45
+    },
+    "02_hero_south_to_north": {
+      "label": "02 Hero Main Street (S -> N)",
+      "position": [-0.2, 2.05, 10.6],
+      "target": [0.0, 3.4, -26.0],
+      "fov": 46
+    },
+    "03_reverse_under_overpass": {
+      "label": "03 Reverse Under Overpass (N -> S)",
+      "position": [0.4, 2.45, -35.5],
+      "target": [0.0, 2.6, 2.0],
+      "fov": 50
+    },
+    "04_west_sidewalk": {
+      "label": "04 West Storefronts (24/7 & Bank)",
+      "position": [4.4, 2.1, 4.6],
+      "target": [-8.8, 3.6, -7.8],
+      "fov": 46
+    },
+    "05_east_sidewalk": {
+      "label": "05 East Storefront (Afterglow & Subway)",
+      "position": [-4.2, 2.0, 5.2],
+      "target": [8.8, 3.2, -5.5],
+      "fov": 46
+    },
+    "06_props_mailbox_trash": {
+      "label": "06 Hero Props (USPS Mailbox & NYC Trash Bin)",
+      "position": [-4.0, 1.35, -3.1],
+      "target": [-5.85, 0.65, -5.95],
+      "fov": 40
+    },
+    "07_dusk_wet_hero": {
+      "label": "07 Dusk Wet Cyberpunk Hero",
+      "position": [-0.15, 1.85, 9.8],
+      "target": [0.0, 2.9, -24.0],
+      "fov": 46
+    }
+  }
+}

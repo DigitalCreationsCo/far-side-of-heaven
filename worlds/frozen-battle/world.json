@@ -1,0 +1,18 @@
+{
+  "name": "Frozen Battle",
+  "authors": [{ "name": "Zach Miller (millZach)", "url": "https://github.com/millZach" }],
+  "source": {
+    "repo": "https://github.com/millZach/frozen-battle",
+    "commit": "af14c8231db1e98d22c1129893210a3ff5f1d748",
+    "license": "MIT"
+  },
+  "credits": [
+    "Every ship, planet, ring, fire volume, debris field and lighting effect is procedural code.",
+    "Sound files and the finished video from the upstream project are not included or redistributed."
+  ],
+  "biome": ["space", "battle", "planets", "sky"],
+  "unitsPerMeter": 1,
+  "halfSize": 220,
+  "origin": [38, 55],
+  "yaw": 0.6837093116343711
+}

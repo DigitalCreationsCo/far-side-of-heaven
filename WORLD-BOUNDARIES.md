@@ -1,0 +1,231 @@
+# World boundaries in `world.js`
+
+Every world must declare its walkable plot in `worlds/<world>/world.js`. This file is the authoritative
+specification. `world.json` scale fields still establish units, but portal clipping, edge distances,
+movement, fading, preloading, and boundary correctness all use the exported `boundary` object.
+
+The export must be cheap: `world.js` is imported once at startup to read metadata, before any world is
+constructed. Do not import the upstream scene at module top level merely to compute constants.
+
+## Minimal example
+
+```js
+export const boundary = {
+  plot: { center: [0, 0], yaw: 0 },
+  shape: { type: 'rect', center: [0, 0], width: 180, depth: 120, rotation: 0 },
+};
+
+export const preload = [
+  'upstream/assets/city.glb',
+  'upstream/assets/albedo.ktx2',
+];
+
+export async function create(ctx) {
+  // Heavy upstream imports go here, not at module top level.
+}
+```
+
+All boundary coordinates are in the world's own scene units. Convert metres with `unitsPerMeter`; one
+metre is one metre in the shared walk, regardless of how large a scene unit is in a particular world.
+
+## `plot`
+
+`plot` defines the world-centred coordinate frame used by the shared player:
+
+```js
+plot: { center: [x, z], yaw }
+```
+
+- `center` is the plot centre in scene units.
+- `yaw` rotates the plot in radians. Positive yaw rotates local plot-east toward scene `+z`.
+- Omit `center` only when it is `[0, 0]`; omit `yaw` only when it is `0`.
+
+The four plot axes are:
+
+| Plot direction | Scene direction for `yaw = 0` |
+|---|---|
+| east | `+x` |
+| west | `-x` |
+| south | `+z` |
+| north | `-z` |
+
+For yaw `r`, east is approximately `[cos(r), -sin(r)]` and south is `[sin(r), cos(r)]` in scene x/z.
+The manifest's legacy `origin`/`yaw` fields are only a fallback; prefer `boundary.plot`.
+
+For camera-driven films, measure the opening camera x/z and use it as the plot centre when it should be
+the player's spawn centre. If the opening shot looks along a different axis, encode that in `yaw` rather
+than hiding rotation inside scene-space coordinates.
+
+## `shape`
+
+`shape` is the material portal boundary. It describes where this world's material geometry is allowed
+to exist for compositing. It is not a gameplay wall and not merely a visual fade curve.
+
+### Rectangle
+
+```js
+shape: {
+  type: 'rect',
+  center: [x, z],       // scene units
+  width,                // local x width in scene units
+  depth,                // local z depth in scene units
+  rotation,             // radians; same sign convention as plot yaw
+}
+```
+
+The rectangle must be finite and positive in both dimensions. Its centre should usually match the plot
+centre. A mismatch is permitted for authored scenes that intentionally extend further on one side, but
+it makes movement and edge distances asymmetric.
+
+### Circle
+
+```js
+shape: {
+  type: 'circle',
+  center: [x, z],
+  radius,
+}
+```
+
+Use a circle only for genuinely circular islands or arenas. Rectangles are generally easier to align
+with the square atlas cells and produce less empty clipped space at corners.
+
+## Edge distances and fades
+
+Movement distances are metres measured from the plot centre along the plot axes to the rectangle/circle
+edge. They may differ by direction. Each edge independently uses its innermost 20% as the transition
+band:
+
+```text
+inside 80%  → current world fully opaque
+innermost 20% → neighbour fade/portal activates
+edge        → crossing into the adjacent atlas cell
+```
+
+There is no fixed 24 m fade cap. In a 200 m half-size world the band can be 40 m; in a 10 m half-size
+world it is 2 m. This is intentional: portal width is authored by the world's actual boundary.
+
+Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
+long before the fade starts, and may represent it as an impostor during the early part of the fade.
+
+## Compositing semantics
+
+Material geometry is portal-accurate by default:
+
+1. While the player approaches a boundary, the current world is topmost wherever it has valid opaque
+   inside-boundary coverage.
+2. Neighbour geometry is clipped by that neighbour's own boundary shape unless the adapter explicitly
+   declares unclipped exterior material with `coverageClip: false`.
+3. Immediately after a crossing, the departing world may remain topmost only for its short departure
+   fade; otherwise the entered world would pop in underneath a world that is supposed to be receding.
+   Outside that fade, neighbours never draw over current-world material geometry.
+4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
+   from material coverage so they can crossfade globally instead of behaving like walls.
+
+This means a boundary must not include fake geometry inside its declared shape. If a city or forest
+visibly extends beyond its plot edge only because the boundary was measured incorrectly, fix the
+boundary. If large opaque scenery intentionally continues beyond the walkable plot — open ocean,
+storm water, canyon walls, or an orbital fleet — use `coverageClip: false` so it remains visible and
+continues to occlude skies instead of becoming a clipped silhouette.
+
+## Coverage annotations
+
+Worlds may return these optional adapter fields:
+
+```js
+return {
+  frame,
+  coverageExclude: [skyMesh, horizonCards],
+  coverageScene: simplifiedOccluderScene,
+  coverageProxies: [waterProxyScene],
+  coverageClip: true,
+  dispose,
+};
+```
+
+### `coverageExclude`
+
+Objects listed here are hidden only during the coverage-mask passes. Use it for skies, background
+cards, clouds, water mirrors that do not meaningfully occlude portals, particles, and decorative
+transparency. Do not use it to hide real terrain or buildings just because they are expensive; use a
+simplified occluder proxy instead.
+
+The host already omits BackSide sky shells, scene backgrounds, points/lines/sprites, ordinary
+transparent decorative materials, and alpha-tested cutout cards. Alpha-tested foliage is omitted because
+a plain depth override would treat each transparent leaf card as a solid triangle and erase large parts
+of neighbouring worlds. If a dense canopy is a major occluder, represent it with a coarse proxy rather
+than relying on individual leaf cards.
+
+### `coverageClip`
+
+`coverageClip` defaults to `true`, meaning material coverage outside the declared shape is outside-only
+and is not composited as valid portal geometry. Set `coverageClip: false` when substantial opaque visual
+material intentionally continues beyond the walkable plot and must still occlude sky, moons, and lower
+worlds. Typical examples are an ocean surrounding a floating island, a storm lake extending beyond a
+canoe plot, or spacecraft kilometres outside an empty space plot.
+
+This setting does not weaken the layering rule: current-world material geometry still composites above
+neighbours. It only controls whether this world's own boundary clips its material coverage. Do not use
+it to paper over an incorrectly measured boundary, and do not use it merely as a performance switch,
+even though the unclipped path needs one depth pass instead of two.
+
+### `coverageProxies`
+
+`coverageProxies` is an optional scene or array of scenes rendered **in addition to** the recorded
+colour scenes. Use it when important geometry is produced by a custom vertex shader that a plain depth
+override cannot reproduce — for example a small input plane procedurally expanded into a lake or ocean.
+A flat or low-poly proxy at the mean surface is usually sufficient for portal compositing.
+
+Unlike `coverageScene`, these proxies do not replace ordinary scene coverage. Keep them cheap and few.
+
+### `coverageScene`
+
+An optional scene in the same coordinate system as the colour scene, containing simplified occluders.
+It replaces the full scene in coverage passes. Include only large, meaningful occluders: terrain,
+major tree trunks/canopies, buildings, walls, ships, large rocks. Proxy meshes can be low-poly boxes,
+convex hulls, merged silhouettes, or simplified versions of existing meshes.
+
+Do not include skies/backdrops in `coverageScene`. The host treats its scene background as absence of
+material coverage.
+
+## Validation rules
+
+`npm run check:worlds` validates that:
+
+- `boundary` exists in each registered `world.js`;
+- the shape is a finite rect or circle;
+- rect width/depth and circle radius are positive;
+- the plot centre lies inside the shape;
+- the computed positive edge distances are finite and positive;
+- `preload` entries are non-empty relative paths that stay inside the world folder and exist on disk.
+
+The validator intentionally cannot judge artistic correctness. Authors must still walk all four edges in
+the browser and verify the portal is where the world visually ends.
+
+## Common mistakes
+
+1. **Using normalized atlas coordinates in `shape`.** Shape coordinates are scene units, not `u/v`.
+2. **Confusing plot yaw and shape rotation.** Both use radians and the same sign convention, but they
+   are independent. Rotating only one of them produces diagonal or inverted boundary distances.
+3. **Leaving heavy imports at module top level.** Boundary metadata must be cheap; heavy imports belong
+   inside `create()`.
+4. **Copying another world's dimensions.** Measure with a temporary `AxesHelper`, console raycast, or a
+   debug box. Do not guess from scene scale.
+5. **Declaring only the central architecture.** Boundary shape must encompass the material geometry
+   that should remain visible up to the edge.
+6. **Treating sky as material coverage.** Exclude sky/backdrop objects or transitions will look like
+   solid walls rather than atmospheric crossfades.
+7. **Assuming streaming equals rasterization.** A preloaded world can be resident without being drawn;
+   visibility, representation, and residency are separate scheduler states.
+
+## Authoring workflow
+
+1. Export a provisional rect/circle and validate with `npm run check:worlds`.
+2. Start the world alone: `npm run dev`, then open `/?worlds=<id>&debug=1`.
+3. Place a temporary wireframe box/cylinder in the adapter while measuring, or raycast known corners.
+4. Walk/teleport near each edge with `u`/`v` URL overrides and compare clipping to the visible end of
+   the world.
+5. Test rotations, not just positions: portal correctness must hold while looking sideways and backward.
+6. Test a corner with two different neighbouring worlds. Only the current and strongest contributor are
+   rasterized; correctness should not depend on all four cells being live.
+7. Remove measurement helpers before submitting.

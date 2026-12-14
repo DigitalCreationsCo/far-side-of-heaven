@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frozen Battle</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #000; color: #cfd8e6; font: 13px/1.4 system-ui, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 8px; }
+  button { background: #161c28; color: inherit; border: 1px solid #2c374c; border-radius: 4px; padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #seek { flex: 1; }
+  #shots { display: flex; gap: 2px; padding: 0 8px; }
+  #shots button { flex-basis: 0; min-width: 0; font-size: 12px; text-align: left; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #000; font-size: 16px; }
+  #loading[hidden] { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<main>
+  <canvas id="view"></canvas>
+  <div class="bar"><button id="play">Play</button><input id="seek" type="range" min="0" max="45" step="0.05" value="0" aria-label="Film time"><span id="state"></span></div>
+  <div id="shots"></div>
+</main>
+<div id="loading">Building the fleet…</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

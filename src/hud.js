@@ -19,7 +19,7 @@ export function createHud(root, manifests) {
   root.innerHTML = `
     <div class="hud-credits" aria-live="polite"></div>
     <button class="hud-button" type="button" aria-expanded="false" aria-controls="hud-panel">Credits</button>
-    <p class="hud-help">Click to look · WASD to walk · Shift to run · E / Q to rise and sink · C for credits</p>
+    <p class="hud-help">Click to look · WASD to walk · Shift to run · E / Q to rise and sink · C for credits · P for performance</p>
     <section class="hud-panel" id="hud-panel" hidden aria-label="Credits">
       <h2>Colonies</h2>
       <p>One walkable world stitched from three.js worlds made by different builders. Each world keeps its own code, lighting and rendering pipeline.</p>

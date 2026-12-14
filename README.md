@@ -1,17 +1,25 @@
 # Colonies
 
 One walkable 3D world stitched from three.js worlds made by different people. Walk in any direction and
-the next world loads ahead of you, then blends in across the border. Each world keeps its own code,
-lighting and post-processing. Every world's builders are credited on screen while it is visible.
+the next world is fetched, built, and composited across the border. Each world keeps its own code,
+lighting, rendering pipeline, and credits.
 
 ```sh
 npm run dev            # python3 static server with caching off, http://127.0.0.1:5173
 ```
 
-Click to look, WASD to walk, Shift to run, E / Q to rise and sink, C for credits.
+Click to look, WASD to walk, Shift to run, E / Q to rise and sink, C for credits, **P for the
+performance HUD**.
 
-URL options: `?start=<world>` begins in that world, `?worlds=a,b` limits the map to those worlds,
-`?matching=random` ignores biomes, `?seed=<n>` reshuffles the map, `?scale=0.5` renders at half resolution.
+URL options:
+
+- `?start=<world>` begins in that world;
+- `?worlds=a,b` limits the map to those worlds;
+- `?matching=random` ignores biomes;
+- `?seed=<n>` reshuffles the map;
+- `?scale=0.5` applies an additional manual resolution multiplier;
+- `?debug=1` or `?metrics=1` opens the performance HUD initially;
+- `?quality=high|balanced|low|critical` locks adaptive quality for profiling.
 
 ## Worlds
 
@@ -19,54 +27,113 @@ URL options: `?start=<world>` begins in that world, `?worlds=a,b` limits the map
 |---|---|---|---|
 | Canopy Passage | [shubhu121](https://github.com/shubhu121) | [canopy-passage](https://github.com/shubhu121/canopy-passage) | MIT |
 | Vespera, the Floating City | [Zach Miller (millZach)](https://github.com/millZach) | [agent-demos/vespera-floating-city](https://github.com/millZach/agent-demos/tree/main/prompts/vespera-floating-city) | MIT |
+| Frozen Battle | [Zach Miller (millZach)](https://github.com/millZach) | [frozen-battle](https://github.com/millZach/frozen-battle) | MIT |
+| FreeBlock: Mercer Street | [ZeshenTian](https://github.com/ZeshenTian) | [freeblock](https://github.com/ZeshenTian/freeblock) | MIT |
+| Strada: Lago di Sera | [Leonxlnx](https://github.com/Leonxlnx) | [Strada](https://github.com/Leonxlnx/Strada) | MIT |
 | The Narrows | [ramijayd](https://github.com/ramijayd) | [the-narrows](https://github.com/ramijayd/the-narrows) | none granted, permission pending |
 | Lanternfall | [RezAIT00](https://github.com/RezAIT00) | [agent-demos/lanternfall](https://github.com/RezAIT00/agent-demos/tree/main/prompts/lanternfall) | none granted, permission pending |
 | Seijaku | [Meng To](https://github.com/MengTo) | [seijaku](https://github.com/MengTo/seijaku) | none granted, permission pending |
 | Sublevel Studio | [Meng To](https://github.com/MengTo) | [sublevel-studio](https://github.com/MengTo/sublevel-studio) | none granted, permission pending |
 
-Each world's original code and assets are in `worlds/<world>/upstream/`, pinned to the commit in its
-`world.json`. **Four of the six source repositories publish no license.** Get each author's permission
-before this repository is made public.
+Relevant original code and assets are in `worlds/<world>/upstream/`, pinned to the commit in its
+`world.json`; lossy/resized or losslessly repacked packaging derivatives live in adapter-owned
+`assets/` folders where present. **Four of the nine source repositories publish no license.** Get each
+author's permission before this repository is made public.
+
+The new ports are deliberately scoped walking adaptations rather than whole-game embeds. Frozen Battle
+is a procedural scene held at its frozen film instant. Its adapter bakes the static ship/fleet graph,
+quality-scales detail classes and ballistic debris, freezes the static shadow map, and caps the private
+film post-processing chain; locked `high` remains intentionally cinematic, while the adaptive tiers are
+the supported realtime path. FreeBlock keeps the MIT Mercer Street GLB district and walk-in shop modules
+without the WebGPU game layer. Strada keeps the procedural Lago di Sera road, first viaduct, vegetation,
+lake and ridge systems without driving, traffic, cockpit, audio or HUD. Its generation worker graph is
+rewritten into Blob modules at runtime because native module workers do not inherit the page import map.
+Strada's large raster panoramas and material atlases are visually reviewed, adapter-owned half-resolution
+WebP derivatives in `worlds/strada/assets/surface/`. Its first-viaduct masonry survey is extracted
+without requantization from the pinned upstream bridge binary; the later ten viaducts are outside the
+walking plot and are not redistributed. The habitat survey is gzip-compressed losslessly and inflated
+before the ordinary upstream parser runs, while lake, headland, ridge, forest-floor and wind binaries
+remain under `worlds/strada/upstream/`. See `worlds/strada/assets/README.md`. The walking adapter
+samples Strada's surveyed verge/bridge footway rather than dropping the player at the pavement edge.
+Because Colonies has neither collision nor swimming, Strada's walking height never drops below the lake
+surface when the player leaves the elevated road; raw survey terrain under the water is lake bed, not a
+walkable valley floor. FreeBlock's compressed GLBs use the MIT meshoptimizer decoder vendored in
+`vendor/meshoptimizer/`.
 
 ## Add a world
 
-Read [PORTING.md](PORTING.md). A world is a folder plus one line in `worlds/registry.json`, submitted as a
-pull request. CI validates the manifest and credits, runs the tests and enforces the size limit.
+Start with [PORTING.md](PORTING.md). A world is a folder plus one line in `worlds/registry.json`,
+submitted as a pull request. Boundary authoring is specified in
+[WORLD-BOUNDARIES.md](WORLD-BOUNDARIES.md); the performance contract and profiling workflow are in
+[PERFORMANCE.md](PERFORMANCE.md). CI validates the manifest, boundary metadata, tests, and size limit.
+Run `npm run coverage` locally for coverage.
 
 ## How it works
 
-- **One renderer, one loop, one three.js.** The page creates a single `WebGLRenderer`. The import map points
-  `three` at `src/three-shared.js`, which re-exports the vendored three.js r187 except `WebGLRenderer`:
-  constructing one returns that world's view of the shared renderer (`src/shared-renderer.js`). A view
-  redirects "the screen" to the world's offscreen target and keeps tone mapping, shadow settings and
-  clear colour per world. Upstream worlds written for r160 to r187 run on r187; one compatibility fix is
-  applied by `scripts/vendor-three.mjs`.
-- **The map** (`src/atlas.js`) is an infinite grid. Each cell holds one world, chosen from a hash of the cell,
-  so every player sees the same map without a server. Cells are coloured like a chessboard: odd cells pick
-  a world that differs from all four neighbours, weighted toward shared biome tags. No world borders itself.
-- **Scale.** Positions are stored per cell in normalised coordinates and converted to metres, then to each
-  world's units with `unitsPerMeter`. Worlds of any size meet edge to edge.
-- **Loading** (`src/worlds.js`). The worlds of the cells within 70 m of the player load one at a time,
-  appearing out of mist; worlds more than 140 m away are disposed.
-- **Transitions** (`src/compositor.js`). Within 24 m of a border both worlds are drawn from the same pose and
-  blended per pixel: the next world shows first where you look across the border, with a soft noisy edge.
-- **Worlds that drive their own camera** (films, single pages) are steered by the host: their camera is set to
-  the player's pose at each top-level render. Single pages run in a hidden same-origin iframe
-  (`src/page-world.js`) whose requestAnimationFrame the host drives.
+- **One renderer, one loop, one three.js.** The page creates a single `WebGLRenderer`. The import map
+  points `three` at `src/three-shared.js`, which re-exports the vendored three.js r187 except
+  `WebGLRenderer`: constructing one returns that world's view of the shared renderer
+  (`src/shared-renderer.js`). A view redirects "the screen" to the world's offscreen target and keeps
+  tone mapping, shadow settings, and clear colour per world.
+- **The map** (`src/atlas.js`) is an infinite deterministic grid. Cells are coloured like a chessboard:
+  odd cells pick a world that differs from cardinal neighbours where possible, weighted toward shared
+  biome tags.
+- **Authored boundaries** (`src/boundaries.js`). Every `world.js` exports a rect/circle boundary and
+  plot frame in scene units. Movement distances, edge fades, portal clipping, streaming radii, and
+  validation use those authored boundaries rather than fixed square guesses.
+- **Directional streaming** (`src/streaming.js`). Large declared assets are worker-fetched in an outer
+  positional ring; world construction begins in an inner ring with enough lead time to hide loading.
+  Up to three worlds may be resident: current, strongest visible neighbour, and one directional
+  preload. Visible departing worlds are retained until their fade completes.
+- **Portal compositing** (`src/compositor.js`). Material geometry is clipped to the authored boundary;
+  the current world wins while approaching, with a short topmost departure fade after a crossing.
+  Skies/backdrops are excluded from material coverage and crossfade globally, producing portal-correct
+  geometry plus cinematic atmosphere transitions.
+- **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
+  rasterized per frame: the current cell plus the strongest visible contributor. Low-weight neighbours
+  use temporally refreshed low-resolution impostors. Resolution, MSAA, redraw cadence, coverage cadence,
+  and coverage detail adapt to hold a 44 fps frame budget.
+- **Coverage masks** (`src/worlds.js`). Portal coverage uses paired outside/inside depth-only passes at
+  reduced and quality-dependent resolution. Coverage updates are coupled to the colour image they
+  describe, cached traversals avoid duplicate scene walks, and adapters can supply replacement
+  `coverageScene` occluders, additive `coverageProxies` for shader-generated surfaces, and
+  `coverageExclude` skies/backdrops. Decorative transparency and alpha-tested cutout cards are omitted
+  so leaf cards cannot punch large false occluders into neighbouring worlds.
+- **Metrics** (`src/metrics.js`, `src/performance-hud.js`). The HUD shows frame percentiles, CPU and
+  compositor time, whole-frame draw calls/triangles, rasterized layer modes, target memory, heap,
+  resolution, quality tier, and per-world status/timing. Renderer counters are manually accumulated
+  across every pass because Colonies performs many renders per host frame.
 
 ## Development
 
 ```sh
 npm ci
 npm test               # vitest; npm run coverage for the coverage report
-npm run check:worlds   # validates worlds/registry.json and every world.json
+npm run check:worlds   # validates worlds/registry.json, manifests, and boundary exports
 npm run vendor:three   # re-vendors three.js and the add-ons listed in vendor/three/manifest.json
 ```
 
+For profiling, prefer a locked tier and representative traversal:
+
+```text
+http://127.0.0.1:5173/?debug=1&quality=balanced
+http://127.0.0.1:5173/?debug=1&quality=critical
+```
+
+`window.colonies` exposes the atlas, host, player, metrics, and quality controller in the browser
+console.
+
 ## Known limitations
 
-- Worlds are not lit consistently with each other; the borders blend images, not geometry.
+- Worlds are composited as separate render pipelines; they do not share lighting, shadows, physics, or
+  a true depth buffer.
+- Portal correctness is reconstructed from depth-only coverage masks. Transparent materials, unusual
+  depth shaders, and multi-pass effects can require adapter annotations.
+- Temporal impostors trade a small amount of motion latency for large rasterization savings. The host
+  refreshes them on translation/rotation thresholds scaled by visual weight, but extremely fast scene
+  animation can still lag.
+- The compositor can enforce global budgets, not make an unbounded world cheap. Worlds with millions of
+  triangles or large baked shadow/reflection targets still need adapter-level quality scaling.
 - A world without ground data is walked at its plot's base height unless it provides `groundAt`.
 - Lanternfall needed a logarithmic depth buffer, which the shared renderer cannot switch per world, so
   very distant geometry may z-fight. Its battle is held around 29 s of the film.
-- Heavy worlds take several seconds to build; they fade in from mist when ready.

@@ -1,0 +1,43 @@
+<header>
+  <div class="heading"><span data-icon="Box"></span><h1 data-text="title">Character Studio</h1></div>
+  <div class="characters">
+    <select id="characters" data-label="characters"></select><button id="new" data-text="new"></button>
+
+  </div>
+  <div class="actions">
+    <div class="languages"><button lang="en" id="en">EN</button><span aria-hidden="true">/</span><button lang="zh-CN" id="zh">中文</button></div>
+    <span id="save-state" role="status"></span>
+    <input hidden id="file" type="file" accept=".json,application/json">
+    <button id="import" data-text="load"></button>
+    <button id="backup" data-text="backup"></button>
+    <button id="export"  data-icon="Download" data-text="export"></button>
+    <button class="primary" id="save-character" data-text="apply"></button>
+
+  </div>
+</header>
+<nav role="tablist" id="tabs" data-label="editors"></nav>
+<main id="workspace">
+  <section class="preview" data-label="preview">
+    <div class="preview-switch"><button id="mode-preview" data-icon="Box" data-text="preview"></button><button id="mode-chat" data-icon="Message" data-text="chat"></button></div>
+    <div id="stage" aria-busy="true"></div>
+    <div id="display-tools">
+      <label><span data-icon="Camera"></span><select id="camera" data-label="camera"></select><span class="tool-chevron" data-icon="ChevronDown"></span></label>
+      <label><span data-icon="Sun"></span><select id="light" data-label="light"></select><span class="tool-chevron" data-icon="ChevronDown"></span></label>
+      <label><span data-icon="Layers"></span><select id="tone" data-label="tone"></select><span class="tool-chevron" data-icon="ChevronDown"></span></label>
+    </div>
+    <section id="chat-view" hidden>
+      <div class="chat-head"><h2 id="chat-name"></h2><span id="chat-source" role="status"></span></div>
+      <button id="clear" data-text="clear"></button>
+      <div id="messages"  role="log" aria-live="polite"></div>
+      <section id="report">
+        <strong data-text="match"></strong><p id="lore"></p>
+        <strong data-text="remember"></strong><p id="memory"></p>
+        <details id="inspector"><summary data-text="inspect"></summary><pre id="payload"></pre></details>
+      </section>
+      <form id="compose"><textarea id="chat-input" rows="2" maxlength="8000" data-label="message" data-placeholder="message"></textarea><button id="send" class="primary" data-text="send"></button></form>
+    </section>
+  </section>
+  <div id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="stage editors" aria-valuemin="35" aria-valuemax="72" data-label="resize"></div>
+  <section id="editors"></section>
+</main>
+<div id="notice" role="alert" hidden></div>

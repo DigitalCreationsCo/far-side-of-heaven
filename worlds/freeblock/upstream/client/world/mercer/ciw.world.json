@@ -1,0 +1,523 @@
+{
+  "$schema": "./ciw.world.schema.json",
+  "version": 1,
+  "world": {
+    "id": "mercer-flagship-district",
+    "name": "FreeBlock 旗舰街区",
+    "description": "在紧凑的 45 米 FreeBlock 主街穿行于 24/7 Store、Bank Lobby与 Afterglow Bar之间。"
+  },
+  "zones": [
+    {
+      "id": "zone_mercer_street",
+      "node": "assembly_mod_base_street",
+      "name": "FreeBlock 主街"
+    },
+    {
+      "id": "zone_convenience_store",
+      "node": "assembly_mod_convenience_store",
+      "name": "24/7 Store"
+    },
+    {
+      "id": "zone_bank_lobby",
+      "node": "assembly_mod_bank_lobby",
+      "name": "Bank Lobby"
+    },
+    {
+      "id": "zone_afterglow_bar",
+      "node": "assembly_mod_afterglow_bar",
+      "name": "Afterglow Bar"
+    }
+  ],
+  "landmarks": [
+    {
+      "node": "prop_mailbox",
+      "name": "美式蓝色邮筒",
+      "category": "prop",
+      "description": "西侧人行道边的 USPS 圆顶蓝色邮筒，可以查看信件线索。",
+      "aliases": [
+        "邮筒",
+        "信箱",
+        "mailbox"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -6.85,
+          "y": 0,
+          "z": -5.2,
+          "yaw": 1.5707963
+        }
+      ]
+    },
+    {
+      "node": "prop_trash_bin",
+      "name": "街边金属垃圾桶",
+      "category": "prop",
+      "description": "西侧路缘石旁的纽约墨绿金属网垃圾桶。",
+      "aliases": [
+        "垃圾桶",
+        "trash",
+        "trash bin"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -6.85,
+          "y": 0,
+          "z": -6.7,
+          "yaw": 1.5707963
+        }
+      ]
+    },
+    {
+      "node": "prop_nyc_subway_entrance",
+      "name": "地铁口",
+      "category": "entrance",
+      "description": "东侧人行道的 FreeBlock St 地铁入口。",
+      "aliases": [
+        "地铁",
+        "subway"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": 6.55,
+          "y": 0,
+          "z": -9.92,
+          "yaw": 3.1415927
+        }
+      ]
+    },
+    {
+      "node": "elevated_steel_overpass",
+      "name": "高架桥下",
+      "category": "shelter",
+      "description": "主街北端钢结构高架桥下的人行道遮雨处。",
+      "aliases": [
+        "高架桥",
+        "overpass"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -6.8,
+          "y": 0,
+          "z": -33.2,
+          "yaw": 3.1415927
+        }
+      ]
+    },
+    {
+      "node": "prop_bus_shelter_west",
+      "name": "公交亭",
+      "category": "shelter",
+      "description": "西侧人行道上带玻璃挡风板和长凳的候车亭。",
+      "aliases": [
+        "公交站",
+        "bus shelter"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -5.72,
+          "y": 0,
+          "z": -15.6,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "convenience_entrance",
+      "name": "便利店入口",
+      "category": "entrance",
+      "description": "24/7 Store两扇玻璃门之间的入口。",
+      "aliases": [
+        "24/7 大门",
+        "store entrance"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -9.56,
+          "y": 0,
+          "z": -1.21,
+          "yaw": 1.5707963
+        },
+        {
+          "x": -8.08,
+          "y": 0,
+          "z": -1.21,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "checkout_island",
+      "name": "便利店收银台",
+      "category": "counter",
+      "description": "带白色收银屏幕和零食架的岛台。",
+      "aliases": [
+        "结账",
+        "checkout"
+      ],
+      "approachPoints": [
+        {
+          "x": -11.71,
+          "y": 0,
+          "z": -2.28,
+          "yaw": 0
+        }
+      ]
+    },
+    {
+      "node": "coffee_bar_counter",
+      "name": "咖啡吧",
+      "category": "counter",
+      "description": "沿左侧墙摆放的咖啡设备和石英台面。",
+      "aliases": [
+        "咖啡台",
+        "coffee bar"
+      ],
+      "approachPoints": [
+        {
+          "x": -12.2,
+          "y": 0,
+          "z": 0.04,
+          "yaw": 0
+        }
+      ]
+    },
+    {
+      "node": "beverage_chiller_3door",
+      "name": "饮料冷柜",
+      "category": "display",
+      "description": "后墙的三门饮料冷柜。",
+      "aliases": [
+        "冰柜",
+        "beverage chiller"
+      ],
+      "approachPoints": [
+        {
+          "x": -14.3,
+          "y": 0,
+          "z": -0.3,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "bank_entrance",
+      "name": "银行入口",
+      "category": "entrance",
+      "description": "Bank Lobby的内嵌青铜双开门。",
+      "aliases": [
+        "银行大门",
+        "bank entrance"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": -9.9,
+          "y": 0,
+          "z": -12,
+          "yaw": 1.5707963
+        },
+        {
+          "x": -8.15,
+          "y": 0,
+          "z": -12,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "bank_teller_01",
+      "name": "银行 01 柜台",
+      "category": "counter",
+      "description": "大厅后方的 01 号客户办理窗口。",
+      "aliases": [
+        "01 号柜台",
+        "teller 01"
+      ],
+      "approachPoints": [
+        {
+          "x": -15.46,
+          "y": 0,
+          "z": -10.01,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "bank_teller_02",
+      "name": "银行 02 柜台",
+      "category": "counter",
+      "description": "大厅后方的 02 号客户办理窗口。",
+      "aliases": [
+        "02 号柜台",
+        "teller 02"
+      ],
+      "approachPoints": [
+        {
+          "x": -15.46,
+          "y": 0,
+          "z": -12.51,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "bank_teller_03",
+      "name": "银行 03 柜台",
+      "category": "counter",
+      "description": "大厅后方的 03 号客户办理窗口。",
+      "aliases": [
+        "03 号柜台",
+        "teller 03"
+      ],
+      "approachPoints": [
+        {
+          "x": -15.46,
+          "y": 0,
+          "z": -15.01,
+          "yaw": -1.5707963
+        }
+      ]
+    },
+    {
+      "node": "emissive_kiosk",
+      "name": "ATM 自助机",
+      "category": "kiosk",
+      "description": "银行右侧的触屏自助机。",
+      "aliases": [
+        "ATM",
+        "自助机",
+        "kiosk"
+      ],
+      "approachPoints": [
+        {
+          "x": -12.42,
+          "y": 0,
+          "z": -15.49,
+          "yaw": -2.6954871
+        }
+      ]
+    },
+    {
+      "node": "bank_alarm_pedestal",
+      "name": "银行警报柱",
+      "category": "control",
+      "description": "靠近银行左侧柱廊的红色警报按钮。",
+      "aliases": [
+        "警报按钮",
+        "security pedestal"
+      ],
+      "approachPoints": [
+        {
+          "x": -12.83,
+          "y": 0,
+          "z": -9.76,
+          "yaw": -0.4524749
+        }
+      ]
+    },
+    {
+      "node": "bar_entrance_door",
+      "name": "酒吧入口",
+      "category": "entrance",
+      "description": "Afterglow 砖墙内凹的单扇门。",
+      "aliases": [
+        "酒吧门",
+        "bar entrance"
+      ],
+      "isObstacle": false,
+      "approachPoints": [
+        {
+          "x": 9.9,
+          "y": 0,
+          "z": -2.75,
+          "yaw": -1.5707963
+        },
+        {
+          "x": 8.35,
+          "y": 0,
+          "z": -2.75,
+          "yaw": 1.5707963
+        }
+      ]
+    },
+    {
+      "node": "interior_bar_counter",
+      "name": "酒吧吧台",
+      "category": "counter",
+      "description": "左侧弧形胡桃木吧台。",
+      "aliases": [
+        "吧台",
+        "bar counter"
+      ],
+      "approachPoints": [
+        {
+          "x": 13.11,
+          "y": 0,
+          "z": -2.5,
+          "yaw": 3.1415927
+        }
+      ]
+    },
+    {
+      "node": "interior_jukebox",
+      "name": "复古点唱机",
+      "category": "control",
+      "description": "酒吧右前方带彩色灯管的 Wurlitzer 点唱机。",
+      "aliases": [
+        "点唱机",
+        "jukebox"
+      ],
+      "approachPoints": [
+        {
+          "x": 11.36,
+          "y": 0,
+          "z": -0.35,
+          "yaw": -0.2954408
+        }
+      ]
+    },
+    {
+      "node": "interior_booths",
+      "name": "酒吧卡座",
+      "category": "seating",
+      "description": "右侧沿墙的三组紫红天鹅绒卡座。",
+      "aliases": [
+        "卡座",
+        "booths"
+      ],
+      "approachPoints": [
+        {
+          "x": 14.58,
+          "y": 0,
+          "z": -0.89,
+          "yaw": 0
+        }
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "target": "prop_mailbox",
+      "handler": "inspect_mailbox",
+      "action": "inspect_mailbox",
+      "label": "查看邮筒",
+      "labelEn": "Inspect Mailbox",
+      "description": "检查 USPS 蓝色邮筒里的信件与街头线索。",
+      "requiresApproach": true
+    },
+    {
+      "target": "prop_trash_bin",
+      "handler": "search_trash",
+      "action": "search_trash",
+      "label": "翻找垃圾桶",
+      "labelEn": "Search Trash",
+      "description": "翻找或清理街边金属垃圾桶里的杂物。",
+      "requiresApproach": true
+    },
+    {
+      "target": "checkout_island",
+      "handler": "use_checkout",
+      "action": "use_checkout",
+      "label": "使用收银台",
+      "labelEn": "Use Checkout",
+      "description": "在便利店收银台结账。",
+      "requiresApproach": true
+    },
+    {
+      "target": "coffee_bar_counter",
+      "handler": "buy_coffee",
+      "action": "buy_coffee",
+      "label": "买杯热咖啡",
+      "labelEn": "Buy Coffee",
+      "description": "在便利店咖啡吧接一杯刚煮好的美式咖啡。",
+      "requiresApproach": true
+    },
+    {
+      "target": "beverage_chiller_3door",
+      "handler": "grab_drink",
+      "action": "grab_drink",
+      "label": "拿取冷饮",
+      "labelEn": "Grab Cold Drink",
+      "description": "拉开三门冷柜拿一瓶冰镇汽水或能量饮料。",
+      "requiresApproach": true
+    },
+    {
+      "target": "bank_teller_01",
+      "handler": "bank_service",
+      "action": "bank_service",
+      "label": "柜台办理",
+      "labelEn": "Teller Service",
+      "description": "在银行 01 号窗口查询账户或办理业务。",
+      "requiresApproach": true
+    },
+    {
+      "target": "bank_teller_01",
+      "handler": "rob_bank",
+      "action": "rob_bank",
+      "label": "抢劫银行",
+      "labelEn": "Rob Bank",
+      "description": "在 01 号柜台制造骚动并尝试抢劫银行。",
+      "requiresApproach": true
+    },
+    {
+      "target": "emissive_kiosk",
+      "handler": "use_atm",
+      "action": "use_atm",
+      "label": "操作 ATM",
+      "labelEn": "Use ATM",
+      "description": "使用银行大厅里的触屏 ATM 自助机。",
+      "requiresApproach": true
+    },
+    {
+      "target": "bank_alarm_pedestal",
+      "handler": "trigger_bank_alarm",
+      "action": "trigger_bank_alarm",
+      "label": "触发银行警报",
+      "labelEn": "Trigger Bank Alarm",
+      "description": "按下警报柱，开启红色警示灯。",
+      "requiresApproach": true
+    },
+    {
+      "target": "bank_alarm_pedestal",
+      "handler": "reset_bank_alarm",
+      "action": "reset_bank_alarm",
+      "label": "重置银行警报",
+      "labelEn": "Reset Bank Alarm",
+      "description": "关闭红灯及警报提示音。",
+      "requiresApproach": true
+    },
+    {
+      "target": "interior_jukebox",
+      "handler": "toggle_jukebox",
+      "action": "toggle_jukebox",
+      "label": "切换点唱机",
+      "labelEn": "Toggle Jukebox",
+      "description": "切换点唱机的灯光和爵士乐。",
+      "requiresApproach": true
+    },
+    {
+      "target": "interior_bar_counter",
+      "handler": "order_drink",
+      "action": "order_drink",
+      "label": "吧台点酒",
+      "labelEn": "Order Drink",
+      "description": "在 Afterglow 吧台点一杯招牌鸡尾酒。",
+      "requiresApproach": true
+    },
+    {
+      "target": "interior_booths",
+      "handler": "sit_booth",
+      "action": "sit_booth",
+      "label": "卡座坐下",
+      "labelEn": "Sit in Booth",
+      "description": "在酒吧天鹅绒卡座坐下聊天或歇脚。",
+      "requiresApproach": true
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 // renderer, and requestAnimationFrame is replaced by a queue the host flushes when it draws the
 // world. The page keeps its own DOM, assets and code; the host steers its camera (see adoptCamera).
 import * as THREE from '../vendor/three/three.module.js';
+import { fetchAsset } from './assets.js';
 
 const READY_TIMEOUT_MS = 90000, PUMP_INTERVAL_MS = 16;
 const log = (level, ...args) => console[level]('[page-world]', ...args);
@@ -40,15 +41,40 @@ export function rewritePage(html, { urlPage, urlShim, urlAddons }) {
   let rewritten = html.replace(/<script\s+type=["']importmap["'][^>]*>[\s\S]*?<\/script>/gi, '');
   rewritten = rewritten
     .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/examples\/jsm\//g, urlAddons)
-    .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/build\/three\.module(?:\.min)?\.js/g, urlShim);
+    .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/build\/three\.module(?:\.min)?\.js/g, urlShim)
+    .replaceAll('https://cdn.jsdelivr.net/npm/meshoptimizer@1.2.0/meshopt_decoder.mjs',
+      new URL('../vendor/meshoptimizer/meshopt_decoder.mjs', import.meta.url).href);
   const head = `<base href="${urlPage}"><script>history.replaceState(null, '', ${JSON.stringify(urlPage)});</script>${RAF_QUEUE}<script type="importmap">${importMap}</script>`;
   return /<head[^>]*>/i.test(rewritten) ? rewritten.replace(/<head[^>]*>/i, match => match + head) : head + rewritten;
 }
 
-export async function loadPage(world, urlWorlds, path, { readyWhen = null } = {}) {
+/** Writes multi-megabyte single-file worlds in parser-sized pieces. One document.write() call with a
+ * 4 MB HTML string creates a monolithic parse/compile task; chunking lets the host render between
+ * chunks while preserving normal document.write parser semantics. */
+async function writeDocumentProgressively(document, html, signal) {
+  const CHUNK_CHARS = 192 * 1024;
+  document.open();
+  let offset = 0;
+  while (offset < html.length) {
+    signal.throwIfAborted();
+    let end = Math.min(html.length, offset + CHUNK_CHARS);
+    // Never split a surrogate pair; doing so would corrupt a character inside the source text.
+    const lead = html.charCodeAt(end - 1), trail = html.charCodeAt(end);
+    if (end < html.length && lead >= 0xD800 && lead <= 0xDBFF && trail >= 0xDC00 && trail <= 0xDFFF) end--;
+    document.write(html.slice(offset, end));
+    offset = end;
+    if (offset < html.length) await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+  document.close();
+}
+
+export async function loadPage(world, urlWorlds, path, { readyWhen = null, transform = null } = {}) {
   const urlPage = new URL(path, new URL(`${world.id}/`, urlWorlds)).href;
-  const response = await fetch(urlPage);
+  const { signal } = world.controller;
+  const response = await fetchAsset(urlPage, signal);
   if (!response.ok) throw new Error(`[page-world] ${response.status} ${response.statusText} for ${urlPage}`);
+  const source = await response.text();
+  signal.throwIfAborted();
   window.__coloniesPages ??= {};
   window.__coloniesPages[world.id] = {
     THREE,
@@ -59,12 +85,39 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null } = {}
   iframe.title = `${world.manifest.name} (rendered into Colonies)`;
   iframe.setAttribute('aria-hidden', 'true'); iframe.tabIndex = -1;
   iframe.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;opacity:0;pointer-events:none;z-index:-1';
-  const html = rewritePage(await response.text(), { urlPage, urlShim, urlAddons: new URL('../vendor/three/addons/', import.meta.url).href });
+  const sourceTransformed = transform ? await transform(source) : source;
+  signal.throwIfAborted();
+  const html = rewritePage(sourceTransformed, { urlPage, urlShim, urlAddons: new URL('../vendor/three/addons/', import.meta.url).href });
 
   // Written into a same-origin blank document rather than srcdoc, so location.href is a real URL
   // (the replaceState above points it at the page) and pages can resolve assets against it.
   document.body.append(iframe);
-  iframe.contentDocument.open(); iframe.contentDocument.write(html); iframe.contentDocument.close();
+  const pageWindow = iframe.contentWindow;
+  const nativeFetch = pageWindow.fetch.bind(pageWindow);
+  pageWindow.fetch = (input, options) => {
+    // three.js FileLoader normally passes a Request rather than a bare string. Preserve the page's
+    // custom fetches, but route ordinary same-origin asset requests through the worker cache/abort path.
+    const inputUrl = typeof input === 'string' || input instanceof URL ? String(input) : (input?.url ?? input?.href);
+    const headerCount = input?.headers ? [...input.headers.keys()].length : 0;
+    if (inputUrl && !options && !headerCount) {
+      const url = new URL(inputUrl, urlPage);
+      if (url.origin === location.origin && /\.(glb|gltf|bin|webp|png|jpe?g)$/i.test(url.pathname)) {
+        return fetchAsset(url.href, signal);
+      }
+    }
+    return nativeFetch(input, options);
+  };
+  function close() {
+    iframe.remove();
+    URL.revokeObjectURL(urlShim);
+    delete window.__coloniesPages[world.id];
+  }
+  try {
+    await writeDocumentProgressively(iframe.contentDocument, html, signal);
+  } catch (error) {
+    close();
+    throw error;
+  }
   const tick = () => iframe.contentWindow?.__coloniesTick?.(performance.now());
   // The page's startup usually waits on animation frames, so drive them until it draws by itself.
   const pump = setInterval(tick, PUMP_INTERVAL_MS);
@@ -72,6 +125,7 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null } = {}
   try {
     await new Promise((resolve, reject) => {
       const check = setInterval(() => {
+        if (signal.aborted) { clearInterval(check); reject(signal.reason); return; }
         const page = iframe.contentWindow;
         const ready = world.adoption?.anchor && (!readyWhen || readyWhen(page));
         if (ready) { clearInterval(check); resolve(); }
@@ -79,7 +133,7 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null } = {}
       }, 100);
     });
   } catch (error) {
-    clearInterval(pump); iframe.remove(); URL.revokeObjectURL(urlShim);
+    clearInterval(pump); close();
     throw error;
   }
   clearInterval(pump);
@@ -88,6 +142,6 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null } = {}
     window: iframe.contentWindow,
     frame: ({ time }) => { tick(); world.state.animationLoop?.(time * 1000); },
     resize: () => {},
-    dispose() { iframe.remove(); URL.revokeObjectURL(urlShim); delete window.__coloniesPages[world.id]; },
+    dispose: close,
   };
 }

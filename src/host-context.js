@@ -11,3 +11,10 @@ export function acquireRendererView(parameters) {
   }
   return worldCurrent.acquireRenderer(parameters);
 }
+
+// Only cancel requests belonging to the adapter currently being constructed.
+// A top-level module import must be allowed to complete: rejected imports
+// would otherwise remain poisoned in the browser's module cache.
+export function assetSignal(url) {
+  if (worldCurrent && url.pathname.startsWith(`/worlds/${worldCurrent.id}/`)) return worldCurrent.controller.signal;
+}

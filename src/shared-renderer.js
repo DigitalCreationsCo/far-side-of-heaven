@@ -36,9 +36,11 @@ const IGNORED_METHODS = new Set(['setSize', 'setPixelRatio', 'setDrawingBufferSi
  * @param hooks.adoptCamera (camera) => void, called for the main view camera of every top-level
  *        render() (a perspective camera that is not a 90° cube-map face) so the host can steer
  *        worlds that position their own camera, such as scripted films and single-page sites.
+ * @param hooks.onRender optional observer, returns true to defer a warm-up pass
+ * @param hooks.onTarget optional observer for private render targets
  * @param hooks.log (level, message) => void
  */
-export function createRendererView(renderer, state, { getOutput, isOwner = () => true, takeOwnership = () => {}, adoptCamera = () => {}, log = () => {} }) {
+export function createRendererView(renderer, state, { getOutput, isOwner = () => true, takeOwnership = () => {}, adoptCamera = () => {}, onRender, onTarget, log = () => {} }) {
   let renderDepth = 0;
   if (!renderer) throw new Error('[shared-renderer] the host renderer is required');
   const warned = new Set();
@@ -62,13 +64,14 @@ export function createRendererView(renderer, state, { getOutput, isOwner = () =>
 
   const overrides = {
     shadowMap: shadowMapView,
-    setRenderTarget: (target = null, ...rest) => { own(); return renderer.setRenderTarget(target ?? screen(), ...rest); },
+    setRenderTarget: (target = null, ...rest) => { own(); if (target) onTarget?.(target); return renderer.setRenderTarget(target ?? screen(), ...rest); },
     getRenderTarget: () => { own(); const target = renderer.getRenderTarget(); return target === getOutput() ? null : target; },
     setAnimationLoop: callback => { state.animationLoop = callback; },
     render: (scene, camera) => {
       own(); renderDepth++;
       try {
         if (renderDepth === 1 && camera?.isPerspectiveCamera && camera.fov !== 90) adoptCamera(camera);
+        if (renderDepth === 1 && onRender?.(scene, camera)) return;
         return renderer.render(scene, camera);
       } finally { renderDepth--; }
     },
@@ -108,7 +111,9 @@ export function createRendererView(renderer, state, { getOutput, isOwner = () =>
 
 /** Applies a world's recorded state to the real renderer and points "the screen" at its target. */
 export function beginWorldFrame(renderer, state, output) {
-  for (const key in state.properties) renderer[key] = state.properties[key];
+  for (const key in state.properties) {
+    if (renderer[key] !== state.properties[key]) renderer[key] = state.properties[key];
+  }
   renderer.shadowMap.enabled = state.shadowMap.enabled;
   renderer.shadowMap.type = state.shadowMap.type;
   renderer.shadowMap.autoUpdate = state.shadowMap.autoUpdate;
@@ -124,6 +129,5 @@ export function suspendWorldFrame(renderer, state) {
 
 /** Returns the real renderer to the host's own state after a world has drawn. */
 export function endWorldFrame(renderer, hostState) {
-  renderer.setRenderTarget(null);
   beginWorldFrame(renderer, hostState, null);
 }

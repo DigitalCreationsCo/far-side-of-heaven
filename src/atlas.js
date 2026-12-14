@@ -1,10 +1,13 @@
 // Pure world-map logic: which world sits in which cell, where the player is, and how neighbouring
 // worlds blend at their borders. No three.js and no DOM, so every rule here is unit-tested.
 
-export const BAND_METERS = 24;          // width of the transition band on each side of a border
+import {
+  bandsOf, distancesInPlot, edgesOf, metersFromNormalised, normalisedFromMeters,
+} from './boundaries.js';
+
+export const BAND_METERS = 24;          // generic atlas default; the host supplies its padded edge width
 export const EYE_HEIGHT_METERS = 1.7;   // the player's eye height in every world
 const BAND_MAX_FRACTION = 0.45;         // a band never covers more than this share of a world's half size
-const LOOK_BIAS = 0.8;                  // how strongly the view direction pulls the transition forward
 
 /** Deterministic 32-bit hash of a cell. Negative coordinates are ordinary cells. */
 export function hashCell(i, j, salt = 0) {
@@ -81,7 +84,18 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
     return candidates[candidates.length - 1];
   }
 
-  const worldAt = (i, j) => (((i + j) & 1) === 0 ? drawRandom(i, j) : drawMatched(i, j));
+  // Biome matching is deterministic but expensive. Keep a bounded working set
+  // for the repeated movement, streaming and camera lookups in each frame.
+  const matched = new Map();
+  function worldAt(i, j) {
+    if (((i + j) & 1) === 0) return drawRandom(i, j);
+    const key = `${i},${j}`;
+    if (!matched.has(key)) {
+      if (matched.size >= 128) matched.delete(matched.keys().next().value);
+      matched.set(key, drawMatched(i, j));
+    }
+    return matched.get(key);
+  }
   return { worldAt, worlds: worldsSorted, matching };
 }
 
@@ -90,20 +104,39 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
  * (u, v) in [-1, 1], so worlds of different sizes still meet edge to edge: crossing u = 1 enters the
  * eastern neighbour at u = -1, and the distance walked past the border carries over in metres.
  */
-export function advance(position, stepXMeters, stepZMeters, halfSizeAt) {
-  let { i, j, u, v } = position;
-  let remainingX = stepXMeters, remainingZ = stepZMeters;
+export function advance(position, stepXMeters, stepZMeters, plotAt) {
+  let { i, j } = position;
+  let plot = plotAt(i, j), edges = edgesOf(plot);
+  let { x, z } = metersFromNormalised(position.u, position.v, plot);
+  x += stepXMeters; z += stepZMeters;
+
   for (let guard = 0; guard < 64; guard++) {
-    const halfSize = halfSizeAt(i, j);
-    u += remainingX / halfSize; v += remainingZ / halfSize;
-    remainingX = remainingZ = 0;
-    if (u > 1) { remainingX = (u - 1) * halfSize; u = -1; i += 1; }
-    else if (u < -1) { remainingX = (u + 1) * halfSize; u = 1; i -= 1; }
-    if (v > 1) { remainingZ = (v - 1) * halfSize; v = -1; j += 1; }
-    else if (v < -1) { remainingZ = (v + 1) * halfSize; v = 1; j -= 1; }
-    if (!remainingX && !remainingZ) break;
+    let crossed = false;
+    if (x > edges.east) {
+      const overshoot = x - edges.east;
+      i += 1; crossed = true;
+      plot = plotAt(i, j); edges = edgesOf(plot);
+      x = -edges.west + overshoot;
+    } else if (x < -edges.west) {
+      const overshoot = -edges.west - x;
+      i -= 1; crossed = true;
+      plot = plotAt(i, j); edges = edgesOf(plot);
+      x = edges.east - overshoot;
+    }
+    if (z > edges.south) {
+      const overshoot = z - edges.south;
+      j += 1; crossed = true;
+      plot = plotAt(i, j); edges = edgesOf(plot);
+      z = -edges.north + overshoot;
+    } else if (z < -edges.north) {
+      const overshoot = -edges.north - z;
+      j -= 1; crossed = true;
+      plot = plotAt(i, j); edges = edgesOf(plot);
+      z = edges.south - overshoot;
+    }
+    if (!crossed) break;
   }
-  return { i, j, u, v };
+  return { i, j, ...normalisedFromMeters(x, z, plot) };
 }
 
 /**
@@ -111,71 +144,136 @@ export function advance(position, stepXMeters, stepZMeters, halfSizeAt) {
  * Inside the cell the mapping is proportional; beyond its edge the overshoot is measured with the
  * player's current world, so both worlds agree on how far the border is.
  */
-export function metersInCell(position, i, j, halfSizeAt) {
-  const halfSizeCell = halfSizeAt(i, j), halfSizeOwn = halfSizeAt(position.i, position.j);
-  const along = normalised => {
-    const inside = Math.max(-1, Math.min(1, normalised));
-    return inside * halfSizeCell + (normalised - inside) * halfSizeOwn;
+export function metersInCell(position, i, j, plotAt) {
+  const plotOwn = plotAt(position.i, position.j);
+  const own = metersFromNormalised(position.u, position.v, plotOwn);
+
+  // Adjacent centres are separated by the first cell's outer edge plus the
+  // second cell's matching inner edge. Sum those gaps so asymmetric plots meet cleanly.
+  const offsetX = (from, to, row) => {
+    let offset = 0;
+    while (from < to) {
+      offset += edgesOf(plotAt(from, row)).east + edgesOf(plotAt(from + 1, row)).west;
+      from++;
+    }
+    while (from > to) {
+      offset -= edgesOf(plotAt(from, row)).west + edgesOf(plotAt(from - 1, row)).east;
+      from--;
+    }
+    return offset;
   };
-  return { x: along(position.u - 2 * (i - position.i)), z: along(position.v - 2 * (j - position.j)) };
+  const offsetZ = (from, to, column) => {
+    let offset = 0;
+    while (from < to) {
+      offset += edgesOf(plotAt(column, from)).south + edgesOf(plotAt(column, from + 1)).north;
+      from++;
+    }
+    while (from > to) {
+      offset -= edgesOf(plotAt(column, from)).north + edgesOf(plotAt(column, from - 1)).south;
+      from--;
+    }
+    return offset;
+  };
+
+  return {
+    x: own.x - offsetX(position.i, i, j),
+    z: own.z - offsetZ(position.j, j, i),
+  };
 }
 
 /**
  * Cells within `meters` of the player, own cell first, then the nearer borders' neighbours.
  * Used to decide which worlds to load ahead of the player and which to unload.
  */
-export function cellsNear(position, meters, halfSizeAt) {
-  const halfSize = halfSizeAt(position.i, position.j);
-  const reach = (coordinate) => {
+export function cellsNear(position, meters, plotAt) {
+  const plot = plotAt(position.i, position.j);
+  const own = metersFromNormalised(position.u, position.v, plot);
+  const distances = distancesInPlot(plot, own.x, own.z);
+  const reach = (positiveDistance, negativeDistance) => {
     const steps = [0];
-    if ((1 - coordinate) * halfSize < meters) steps.push(1);
-    if ((1 + coordinate) * halfSize < meters) steps.push(-1);
+    if (positiveDistance < meters) steps.push(1);
+    if (negativeDistance < meters) steps.push(-1);
     return steps;
   };
   const cells = [];
-  for (const dj of reach(position.v)) for (const di of reach(position.u)) cells.push([position.i + di, position.j + dj]);
+  for (const dj of reach(distances.south, distances.north)) {
+    for (const di of reach(distances.east, distances.west)) cells.push([position.i + di, position.j + dj]);
+  }
   return cells;
 }
 
-function blendAxis(coordinate, index, halfSize) {
-  const band = bandMetersOf(halfSize);
-  if (coordinate >= 0) {
-    const phase = Math.max(-1, -((1 - coordinate) * halfSize) / band);
-    return { low: index, high: index + 1, phase };
+function blendAxis(coordinate, index, distances, bands, enteredFrom, oneSided, lowSide, highSide) {
+  const edgeAmount = (distance, band) => 1 - smoothstep(0, band, distance);
+  if (oneSided && enteredFrom !== undefined && enteredFrom !== index) {
+    // The departing world stays fully present at the crossing, then fades
+    // across the entered world's outer edge.
+    if (enteredFrom === index - 1) {
+      const departure = edgeAmount(distances[lowSide], bands[lowSide]);
+      if (departure > 0) {
+        return {
+          low: index - 1, high: index, phase: -1 + 2 * (1 - departure),
+          lowOpacity: departure, highOpacity: 1,
+        };
+      }
+    }
+    if (enteredFrom === index + 1) {
+      const departure = edgeAmount(distances[highSide], bands[highSide]);
+      if (departure > 0) {
+        return {
+          low: index, high: index + 1, phase: 1 - 2 * (1 - departure),
+          lowOpacity: 1, highOpacity: departure,
+        };
+      }
+    }
   }
-  const phase = Math.min(1, ((1 + coordinate) * halfSize) / band);
-  return { low: index - 1, high: index, phase };
+
+  if (oneSided) {
+    // Before a crossing, reveal the adjacent world over the current world's
+    // outer edge while retaining the current world at full strength.
+    if (coordinate >= 0) {
+      const arrival = edgeAmount(distances[highSide], bands[highSide]);
+      return { low: index, high: index + 1, phase: -1 + 2 * arrival, lowOpacity: 1, highOpacity: arrival };
+    }
+    const arrival = edgeAmount(distances[lowSide], bands[lowSide]);
+    return { low: index - 1, high: index, phase: 1 - 2 * arrival, lowOpacity: arrival, highOpacity: 1 };
+  }
+
+  // Legacy symmetric blending. Snap metre-to-normalised roundoff at the inner
+  // edge; otherwise a tiny phase error submits an entire second world.
+  const side = coordinate >= 0 ? highSide : lowSide;
+  const distance = distances[side], band = bands[side];
+  const phase = distance >= band - Number.EPSILON * Math.max(1, distance) * 4 ? 1 : distance / band;
+  const share = smoothstep(-1, 1, coordinate >= 0 ? -phase : phase);
+  return coordinate >= 0
+    ? { low: index, high: index + 1, phase: -phase, lowOpacity: 1 - share, highOpacity: share }
+    : { low: index - 1, high: index, phase, lowOpacity: 1 - share, highOpacity: share };
 }
 
 /**
  * Which cells are visible from a position and how much of each.
  *
- * On each axis the player is between a low and a high cell. `phase` runs from -1 (band entry on the
- * low side) through 0 (the border) to 1 (band exit on the high side). The four combinations of
- * low/high are the slots the compositor mixes; outside every band only the player's own cell is left.
+ * By default, each axis blends symmetrically about its border. With `oneSided`, the destination
+ * arrives over the current world's outer edge, then the departed world fades through the entered
+ * world's outer edge. The four low/high combinations are the compositor's slots.
  */
-export function blendAt(position, halfSizeAt) {
-  const halfSize = halfSizeAt(position.i, position.j);
-  const axisX = blendAxis(position.u, position.i, halfSize), axisZ = blendAxis(position.v, position.j, halfSize);
-  const shareX = smoothstep(-1, 1, axisX.phase), shareZ = smoothstep(-1, 1, axisZ.phase);
+export function blendAt(position, plotAt, bandMeters, enteredFrom, oneSided = false) {
+  const plot = plotAt(position.i, position.j);
+  const own = metersFromNormalised(position.u, position.v, plot);
+  const distances = distancesInPlot(plot, own.x, own.z);
+  const legacyBand = typeof plot === 'number' ? bandMetersOf(plot) : undefined;
+  const bands = bandsOf(plot, bandMeters ?? legacyBand);
+  const axisX = blendAxis(position.u, position.i, distances, bands, enteredFrom?.i, oneSided, 'west', 'east');
+  const axisZ = blendAxis(position.v, position.j, distances, bands, enteredFrom?.j, oneSided, 'north', 'south');
   const slots = [];
   for (const highZ of [0, 1]) for (const highX of [0, 1]) {
-    const visible = (highX ? axisX.phase > -1 : axisX.phase < 1) && (highZ ? axisZ.phase > -1 : axisZ.phase < 1);
+    const weight = (highX ? axisX.highOpacity : axisX.lowOpacity) * (highZ ? axisZ.highOpacity : axisZ.lowOpacity);
     slots.push({
-      i: highX ? axisX.high : axisX.low, j: highZ ? axisZ.high : axisZ.low, visible,
-      weight: (highX ? shareX : 1 - shareX) * (highZ ? shareZ : 1 - shareZ),
+      i: highX ? axisX.high : axisX.low, j: highZ ? axisZ.high : axisZ.low, visible: weight > 0,
+      weight,
     });
   }
   return { phaseX: axisX.phase, phaseZ: axisZ.phase, slots };
 }
-
-/**
- * Share of the high-side world for one pixel. `ray` is the horizontal view-ray component along the
- * axis (-1 to 1): looking across the border shows the next world first, looking back keeps the old one.
- * The compositor's fragment shader implements the same formula; this copy documents and tests it.
- */
-export const pixelShare = (phase, ray) => smoothstep(-1, 1, phase + LOOK_BIAS * ray * (1 - phase * phase));
-export const LOOK_BIAS_STRENGTH = LOOK_BIAS;
 
 /** Maps a player position in a world's plot (metres, heading) to that world's own coordinates. */
 export function toWorldFrame(world, meters, headingRadians, liftMeters = 0, groundAt = null) {

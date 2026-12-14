@@ -1,0 +1,167 @@
+// Frozen Battle by Zach Miller (millZach), MIT. upstream/film/src is the original procedural film
+// source, unmodified. This adapter keeps the battle clock essentially frozen and lets the player
+// drift through the wreck at first-person scale. pipeline-local.js and world-local.js are
+// adapter-owned derivatives that add resize/dispose contracts and time-sliced construction.
+import * as THREE from 'three';
+
+const OPENING_FILM_TIME = 16.5;
+const PLOT_CENTER = [38, 55], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
+
+// Space is unbounded upstream. This circle is the adapter's human-scale plot around the opening
+// camera inside the frozen wreck; ships and fire intentionally continue far beyond it.
+export const boundary = {
+  plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
+  shape: { type: 'circle', center: PLOT_CENTER, radius: PLOT_RADIUS },
+};
+
+// Frozen Battle is entirely procedural: there are no byte assets for the outer preload ring.
+export const preload = [];
+
+function qualityTierName(tier) {
+  return typeof tier === 'string' ? tier : tier?.name ?? 'high';
+}
+
+export async function create({ renderer, camera, breathe, disposeScene, followCameras, quality: hostQuality }) {
+  const [
+    { createFrozenPipeline },
+    { makeFrozenWorld },
+    { cameraAt, T_FREEZE },
+    { freezeStaticMeshes, applyStaticDetailLevel },
+    { prepareBallisticDebrisLod, applyBallisticDebrisDensity },
+  ] = await Promise.all([
+    import('./pipeline-local.js'),
+    import('./world-local.js'),
+    import('./upstream/film/src/timeline.js'),
+    import('./static-batch.js'),
+    import('./debris-lod.js'),
+  ]);
+
+  const constructionTier = qualityTierName(hostQuality);
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const economy = mobile || constructionTier === 'low' || constructionTier === 'critical';
+  const critical = constructionTier === 'critical';
+
+  renderer.autoClear = false;
+  renderer.localClippingEnabled = true;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  // The film pipeline is intentionally a resolution-critical effect chain. Cap its intermediate
+  // buffers rather than following very large desktop windows; the host's output scaling still
+  // controls the final composite cost independently.
+  const outputSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const internalCap = critical ? 560 : economy ? 820 : mobile ? 1120 : 1440;
+  const internalScale = Math.min(1, internalCap / Math.max(1, outputSize.x));
+  const internalWidth = Math.max(320, Math.round(outputSize.x * internalScale / 8) * 8);
+  const internalHeight = Math.max(180, Math.round(outputSize.y * internalScale / 8) * 8);
+  const pipeline = createFrozenPipeline(renderer, internalWidth, internalHeight, {
+    msaa: critical || economy ? 0 : 2,
+  });
+
+  const world = await makeFrozenWorld(renderer, {
+    shared: pipeline.shared,
+    shadowSize: critical ? 768 : economy ? 1024 : 2048,
+    planetSize: critical ? 512 : economy ? 768 : 1024,
+    breathe,
+  });
+  world.focus.center.set(0, 0, 0);
+  world.focus.radius = 170;
+  world.update(T_FREEZE);
+
+  // Offline film construction emits thousands of small mesh/instanced buckets. The held instant is
+  // static, so bake ordinary ship/fleet transforms once and collapse exact geometry/material matches.
+  // Ballistic debris remains GPU-instanced because its positions are shader-generated; its density is
+  // quality-scaled separately. This is the difference between a cinematic scene graph and realtime.
+  prepareBallisticDebrisLod(world.debris.group);
+  applyBallisticDebrisDensity(world.debris.group, constructionTier);
+
+  const staticRoots = new Set(world.staticRoots);
+  const staticBatch = await freezeStaticMeshes(world.scene, {
+    include: object => {
+      for (let current = object; current; current = current.parent) {
+        if (staticRoots.has(current)) return true;
+      }
+      return false;
+    },
+    breathe,
+    cellSize: 384,
+    lod: { center: PLOT_CENTER, radius: PLOT_RADIUS, focalPixels: 700 },
+  });
+  applyStaticDetailLevel(staticBatch.group, constructionTier);
+  console.debug('[frozen-battle] static scene baked', staticBatch.stats);
+
+  // Record the authored opening camera as the plot anchor and warm the real pass sequence. During
+  // regular frames the view callback below is host-camera based, so the shared depth/volume uniforms
+  // are already correct before the host's camera adoption runs.
+  followCameras();
+  const opening = cameraAt(OPENING_FILM_TIME);
+  pipeline.render(world, () => ({ ...opening, aperture: 0, exposure: 1, bloom: 0.6 }), {
+    samples: 1,
+    time: OPENING_FILM_TIME,
+  });
+
+  const forward = new THREE.Vector3(), aim = new THREE.Vector3();
+  let liveTier = constructionTier;
+  let shadowsFrozen = false;
+
+  function hostView() {
+    camera.getWorldDirection(forward);
+    aim.copy(camera.position).addScaledVector(forward, 90);
+    return {
+      pos: camera.position,
+      aim,
+      fov: camera.fov,
+      roll: 0,
+      aperture: 0,
+      exposure: 1,
+      bloom: 0.6,
+    };
+  }
+
+  return {
+    coverageClip: false,
+    coverageExclude: [world.sky.mesh],
+    resize(width, height) {
+      const cap = liveTier === 'critical' ? 560 : liveTier === 'low' ? 820 : liveTier === 'balanced' ? 1120 : 1440;
+      const scale = Math.min(1, cap / Math.max(1, width));
+      const nextWidth = Math.max(320, Math.round(width * scale / 8) * 8);
+      const nextHeight = Math.max(180, Math.round(height * scale / 8) * 8);
+      // Resize only on meaningful quantized changes. Post-target churn costs more than a few percent
+      // of intermediate resolution during adaptive-quality transitions.
+      if (Math.abs(nextWidth - pipeline.width) / pipeline.width > 0.08
+        || Math.abs(nextHeight - pipeline.height) / pipeline.height > 0.08) {
+        pipeline.resize(nextWidth, nextHeight);
+      }
+    },
+    frame({ time, qualityTier }) {
+      liveTier = qualityTierName(qualityTier ?? liveTier);
+      // The battle is intentionally held at one exact instant. Camera-dependent fire sorting and
+      // depth uniforms are refreshed in prepare(); ship positions and battle events do not advance.
+      applyStaticDetailLevel(staticBatch.group, liveTier);
+      applyBallisticDebrisDensity(world.debris.group, liveTier);
+      const rasterQuality = {
+        critical: { aoSamples: 0, volumeSteps: 16 },
+        low: { aoSamples: 6, volumeSteps: 24 },
+        balanced: { aoSamples: 10, volumeSteps: 32 },
+        high: { aoSamples: 14, volumeSteps: 40 },
+      }[liveTier] ?? { aoSamples: 14, volumeSteps: 40 };
+      pipeline.render(world, hostView, { samples: 1, time, ...rasterQuality });
+      if (!shadowsFrozen) {
+        // Upstream re-renders a full shadow pass every film sample because the sun is jittered for
+        // soft shadows. Interactive samples=1 does not use that jitter, and the held battle pose is
+        // static within centimetres. Keep the first baked map instead of doubling every fleet draw.
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+        shadowsFrozen = true;
+      }
+    },
+    dispose() {
+      pipeline.dispose();
+      world.planetTarget?.dispose();
+      world.environmentTarget?.dispose();
+      disposeScene(world.scene);
+      disposeScene(world.volumes);
+      disposeScene(world.fx);
+    },
+  };
+}

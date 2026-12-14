@@ -1,0 +1,18 @@
+{
+  "name": "FreeBlock: Mercer Street",
+  "authors": [{ "name": "ZeshenTian and FreeBlock contributors", "url": "https://github.com/ZeshenTian/freeblock" }],
+  "source": {
+    "repo": "https://github.com/ZeshenTian/freeblock",
+    "commit": "fe13162c1d9d1dc459130b550ce00976c82b5026",
+    "license": "MIT"
+  },
+  "credits": [
+    "Base street, walk-in shop modules and street slot layout are original MIT FreeBlock assets.",
+    "The upstream WebGPU/TSL game systems, NPCs, audio and sound files are not included in this architectural port."
+  ],
+  "biome": ["city", "street", "interior", "night", "neon"],
+  "unitsPerMeter": 1,
+  "halfSize": 25.5,
+  "origin": [-0.25, -14.0],
+  "yaw": 0
+}

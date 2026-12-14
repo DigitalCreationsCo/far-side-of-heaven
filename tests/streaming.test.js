@@ -1,0 +1,84 @@
+import { describe, it, expect } from 'vitest';
+import { advance, blendAt } from '../src/atlas.js';
+import {
+  assetPrefetchDepths, createAssetPrefetchPlan, createStreamingPlan, plotRadius, prefetchDepth,
+  prefetchDepths, TRANSITION_OUTER_FRACTION,
+} from '../src/streaming.js';
+
+function mapWithPlot(plot, idPrefix = 'cell') {
+  const atlas = { worldAt: (i, j) => ({ id: `${idPrefix}:${i},${j}`, plot }) };
+  const plotAt = () => plot;
+  const plan = createStreamingPlan(atlas);
+  const visit = (position, enteredFrom) => {
+    const blend = blendAt(position, plotAt, undefined, enteredFrom, true);
+    return { ids: plan(position, blend), visible: blend.slots.filter(slot => slot.visible) };
+  };
+  return { atlas, plotAt, visit };
+}
+
+describe('streaming prefetch boundaries', () => {
+  it('starts positional preload outside the visual fade band on every side', () => {
+    const plot = { edges: { west: 10, east: 20, north: 30, south: 40 }, bands: { west: 2, east: 4, north: 6, south: 8 } };
+    const depths = { west: 8, east: 16, north: 24, south: 32 };
+    const cases = [
+      ['u', -1, 'west'], ['u', 1, 'east'], ['v', -1, 'north'], ['v', 1, 'south'],
+    ];
+    for (const [axis, sign, side] of cases) {
+      const { visit } = mapWithPlot(plot);
+      const edge = plot.edges[side], depth = depths[side];
+      const coordinateFor = distance => sign * (edge - distance) / edge;
+      const centre = { i: 0, j: 0, u: 0, v: 0 };
+      expect(visit(centre).ids.length).toBe(1);
+      expect(visit({ ...centre, [axis]: coordinateFor(depth + 0.05) }).ids.length, `${side} outside preload`).toBe(1);
+      expect(visit({ ...centre, [axis]: coordinateFor(depth - 0.05) }).ids.length, `${side} inside preload`).toBe(2);
+    }
+  });
+
+  it('keeps legacy scalar prefetch behaviour compatible', () => {
+    const atlas = { worldAt: (i, j) => ({ id: `${i},${j}`, halfSize: 100 }) };
+    expect(prefetchDepths(atlas.worldAt(0, 0))).toEqual({ west: 80, east: 80, north: 80, south: 80 });
+    expect(prefetchDepth(atlas.worldAt(0, 0))).toBe(80);
+    expect(plotRadius({ plot: { west: 10, east: 20, north: 30, south: 40 } })).toBeCloseTo(41.2);
+    expect(TRANSITION_OUTER_FRACTION).toBe(0.2);
+  });
+
+  it('does not cancel proximity preload while stationary before the first motion sample', () => {
+    const plot = { edges: { west: 10, east: 10, north: 10, south: 10 }, bands: { west: 2, east: 2, north: 2, south: 2 } };
+    const { visit } = mapWithPlot(plot);
+    const nearEastEdge = { i: 0, j: 0, u: 0.3, v: 0 };
+    expect(visit(nearEastEdge).ids).toEqual(['cell:0,0', 'cell:1,0']);
+    expect(visit(nearEastEdge).ids).toEqual(['cell:0,0', 'cell:1,0']);
+    expect(visit({ ...nearEastEdge, u: 0.1 }).ids).toEqual(['cell:0,0']);
+  });
+
+  it('does not reprefetch the departed edge while walking away, but admits it when approached again', () => {
+    const plot = { edges: { west: 10, east: 10, north: 10, south: 10 }, bands: { west: 2, east: 2, north: 2, south: 2 } };
+    const { plotAt, visit } = mapWithPlot(plot);
+    let position = { i: 0, j: 0, u: 1, v: 0 };
+    let enteredFrom;
+    const walk = dx => {
+      const before = position;
+      position = advance(position, dx, 0, plotAt);
+      enteredFrom = position.i !== before.i || position.j !== before.j ? before : enteredFrom;
+      return visit(position, enteredFrom).ids;
+    };
+    expect(walk(0.3)).toEqual(['cell:1,0', 'cell:0,0']);
+    expect(walk(1.2)).toEqual(['cell:1,0', 'cell:0,0']);
+    expect(walk(1)).toEqual(['cell:1,0']);
+    expect(walk(-1)).toEqual(['cell:1,0', 'cell:0,0']);
+  });
+
+
+  it('uses a broader byte-fetch ring before scene construction', () => {
+    const plot = { edges: { west: 10, east: 10, north: 10, south: 10 }, bands: { west: 2, east: 2, north: 2, south: 2 } };
+    expect(prefetchDepths({ plot }).east).toBeCloseTo(8);
+    expect(assetPrefetchDepths({ plot }).east).toBeCloseTo(9.5);
+
+    const atlas = { worldAt: (i, j) => ({ id: `${i},${j}`, plot }) };
+    const plan = createAssetPrefetchPlan(atlas);
+    const centre = { i: 0, j: 0, u: 0, v: 0 };
+    expect(plan(centre)).toEqual([]);
+    // 9m from the east edge is inside the byte ring but outside the 8m scene-build ring.
+    expect(plan({ i: 0, j: 0, u: 0.1, v: 0 })).toEqual(['1,0']);
+  });
+});

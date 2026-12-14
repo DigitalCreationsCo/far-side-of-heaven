@@ -6,6 +6,38 @@ const MOUSE_SENSITIVITY = 0.0022, TOUCH_SENSITIVITY = 0.004, PITCH_LIMIT = 1.45;
 const KEYS_HANDLED = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'Space']);
 
+const PLAYER_STATE_VERSION = 1;
+
+const finite = value => typeof value === 'number' && Number.isFinite(value);
+const validPosition = position => position && Number.isInteger(position.i) && Number.isInteger(position.j)
+  && finite(position.u) && finite(position.v) && Math.abs(position.u) <= 1 && Math.abs(position.v) <= 1;
+
+/** Reads a prior location. Storage failures are deliberately non-fatal. */
+export function readPlayerState(storage, key) {
+  try {
+    const saved = JSON.parse(storage?.getItem(key));
+    if (saved?.version !== PLAYER_STATE_VERSION || !validPosition(saved.position)
+      || !finite(saved.heading) || !finite(saved.pitch) || !finite(saved.lift)) return null;
+    return {
+      position: { ...saved.position }, heading: saved.heading, pitch: saved.pitch, lift: saved.lift,
+    };
+  } catch { return null; }
+}
+
+/** Writes enough state to resume the same atlas cell and first-person pose. */
+export function writePlayerState(storage, key, state) {
+  if (!validPosition(state?.position) || !finite(state.heading) || !finite(state.pitch) || !finite(state.lift)) return;
+  try {
+    storage?.setItem(key, JSON.stringify({
+      version: PLAYER_STATE_VERSION,
+      position: state.position,
+      heading: state.heading,
+      pitch: state.pitch,
+      lift: state.lift,
+    }));
+  } catch { /* Storage can be disabled or full. */ }
+}
+
 export function createPlayer(canvas, halfSizeAt, start = {}) {
   const state = {
     position: { i: 0, j: 0, u: 0, v: 0, ...start.position },
