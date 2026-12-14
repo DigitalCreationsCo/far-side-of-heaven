@@ -52,7 +52,7 @@ export function createPerformanceHud({
       <div><dt>textures</dt><dd data-m="textures">—</dd></div>
       <div><dt>geometries</dt><dd data-m="geometries">—</dd></div>
       <div><dt>programs</dt><dd data-m="programs">—</dd></div>
-      <div><dt>heap</dt><dd data-m="heap">—</dd></div>
+      <div title="Chromium performance.memory usedJSHeapSize for the whole page, including every resident world; GPU memory is reported separately as target bytes."><dt>js heap (page)</dt><dd data-m="heap">—</dd></div>
     </dl></section>
     <section class="perf-section"><h2>Resolution</h2><dl>
       <div><dt>buffer</dt><dd data-m="resolution">—</dd></div>

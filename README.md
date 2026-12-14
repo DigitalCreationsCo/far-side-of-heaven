@@ -104,8 +104,8 @@ Run `npm run coverage` locally for coverage.
   `coverageExclude` skies/backdrops. Decorative transparency and alpha-tested cutout cards are omitted
   so leaf cards cannot punch large false occluders into neighbouring worlds.
 - **Metrics** (`src/metrics.js`, `src/performance-hud.js`). The HUD shows frame percentiles, CPU and
-  compositor time, whole-frame draw calls/triangles, rasterized layer modes, target memory, heap,
-  resolution, quality tier, and per-world status/timing. Renderer counters are manually accumulated
+  compositor time, whole-frame draw calls/triangles, rasterized layer modes, target memory,
+  page-wide JS heap, resolution, quality tier, and per-world status/timing. Renderer counters are manually accumulated
   across every pass because Colonies performs many renders per host frame.
 
 ## Development
@@ -125,7 +125,8 @@ http://127.0.0.1:5173/?debug=1&quality=critical
 ```
 
 `window.colonies` exposes the atlas, host, player, metrics, and quality controller in the browser
-console.
+console. The HUD's heap row is Chromium's whole-page JS heap, not a per-world or GPU-memory measurement;
+target bytes are the renderer-target estimate to use when comparing raster memory.
 
 ## Known limitations
 

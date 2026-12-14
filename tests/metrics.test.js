@@ -61,6 +61,9 @@ describe('performance metrics', () => {
     expect(snapshot.worlds.find(row => row.id === 'beta')).toMatchObject({ mode: 'impostor', status: 'loading' });
     expect(snapshot.memory.geometries).toBe(11);
     expect(snapshot.memory.programs).toBe(3);
+    expect(snapshot.memory.jsHeapBytes).toBeNull();
+    expect(snapshot.memory.jsHeapTotalBytes).toBeNull();
+    expect(snapshot.memory.jsHeapScope).toBeNull();
     expect(snapshot.memory.renderTargetCount).toBe(3);
     expect(snapshot.memory.renderTargetBytes).toBe(40_000 + 10_000 + 2_048);
     expect(snapshot.resolution).toMatchObject({ width: 800, height: 450, pixelRatio: 1.25 });

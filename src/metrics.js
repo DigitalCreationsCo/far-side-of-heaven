@@ -147,6 +147,8 @@ export function createPerformanceMetrics({ sampleCount = 360 } = {}) {
         ...memoryInfoLatest, programs: programCountLatest,
         renderTargetBytes: memory.bytes, renderTargetCount: memory.targetCount,
         jsHeapBytes: globalThis.performance?.memory?.usedJSHeapSize ?? null,
+        jsHeapTotalBytes: globalThis.performance?.memory?.totalJSHeapSize ?? null,
+        jsHeapScope: globalThis.performance?.memory ? 'page' : null,
       },
       layers: {
         rendered: frameLayers.length,

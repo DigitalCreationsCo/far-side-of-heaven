@@ -43,6 +43,9 @@ describe('performance HUD', () => {
     expect(hud.element.querySelector('[data-m="fps"]').textContent).toBe('60.0');
     expect(hud.element.querySelector('[data-m="budget"]').textContent).toBe('22.7ms');
     expect(hud.element.querySelector('[data-m="quality"]').textContent).toBe('high');
+    expect(hud.element.textContent).toContain('js heap (page)');
+    expect(hud.element.querySelector('[data-m="heap"]').parentElement.title).toContain('whole page');
+    expect(hud.element.querySelector('[data-m="heap"]').parentElement.title).toContain('GPU memory is reported separately');
     expect(hud.element.querySelector('[data-m="resolution"]').textContent).toContain('1,600×900');
     expect(hud.element.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(hud.element.querySelector('tbody tr').textContent).toContain('alpha · 0,0');

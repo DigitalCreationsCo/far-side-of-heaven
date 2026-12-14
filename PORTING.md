@@ -216,7 +216,9 @@ mounted:
   shadow resolution). Use `frame.qualityTier` for dynamic choices (effect update rate, reflections,
   volumetric resolution).
 - Do not render private post-processing at full resolution when the host has scaled the world output;
-  honor the size passed to `resize(width, height)`.
+  honor the size passed to `resize(width, height)` and, for frame-driven adapters, `frame.renderScale`.
+  If a wrapped page owns its own intermediate target, cap that target to the host backing-store pixel
+  ratio instead of the raw device pixel ratio.
 - Provide `coverageExclude` for sky/backdrop objects. Provide `coverageScene` when full-scene depth is
   expensive; include only large meaningful occluders. Add cheap `coverageProxies` when water, terrain,
   or another important occluder exists only through custom vertex-shader expansion.

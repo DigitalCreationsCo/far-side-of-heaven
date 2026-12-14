@@ -114,7 +114,7 @@ The HUD shows:
 - CPU and compositor timing;
 - draw calls and triangles for the entire multi-pass frame;
 - rendered layer count, representation modes, and raster updates;
-- render-target count and estimated bytes, texture/geometry/program counts, JS heap;
+- render-target count and estimated bytes, texture/geometry/program counts, page-wide JS heap;
 - drawing-buffer resolution, pixel ratio, quality tier;
 - per-cell/per-world status, representation, cached/live state, and draw time.
 
@@ -122,6 +122,15 @@ The HUD shows:
 returns the same data for console profiling. `renderer.info.autoReset` is disabled and reset once per
 host frame, so draw calls/triangles include world colour passes, coverage passes, post-processing, and
 the final composite rather than only the last render call.
+
+The heap value is Chromium's `performance.memory.usedJSHeapSize` for the whole page, including the
+host and every resident world. It is not a per-world measurement and does not include GPU render-target
+or texture memory. Use it as a global GC/retention signal only; use render-target bytes for the host's
+VRAM estimate and browser task-manager/process tools for GPU-process memory. Private post-processing
+targets can dominate real memory while leaving the JS heap almost unchanged. The Sublevel Studio adapter
+therefore initializes its private target at the host-backed DPR and tier MSAA setting, keeps it aligned
+with dynamic quality/render scale, reuses the CRT static `ImageData` backing store, and strips invisible
+DOM-only scripts and embedded image payloads during the page transform.
 
 When investigating a regression, first establish whether the cost is:
 
@@ -182,7 +191,9 @@ Contributors should treat these as porting requirements rather than optional pol
   private render targets, workers, and iframe/page resources.
 - Provide `coverageExclude` for skies/backdrops and `coverageScene` when the full scene is expensive.
 - Read `ctx.quality` at construction time and `frame.qualityTier` when dynamic quality changes are cheap.
-  Use them for shadow-map size, reflection resolution, volumetrics, density, and post-processing.
+  Use them for shadow-map size, reflection resolution, volumetrics, density, post-processing, and
+  private render-target resolution. When a frame supplies `renderScale`, private post-processing should
+  not exceed the world output it feeds.
 - Keep immutable upstream source in `upstream/`; make these adaptations in `world.js` or adapter-owned
   helper files.
 
