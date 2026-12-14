@@ -1,50 +1,57 @@
-import { blendAt, EYE_HEIGHT_METERS, smoothstep, toWorldFrame } from './atlas.js';
+import { blendAt, EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
+import { distanceToPlot, edgesOf, EDGE_FADE_FRACTION } from './boundaries.js';
 import { RENDER_WEIGHT_MIN } from './performance.js';
 
 const REVEAL_SECONDS = 0.25;
-const DEPARTURE_MS = 300;
+const MAX_NEIGHBOR_FADE_METERS = 12;
 const EYE_FOLLOW_RATE = 9;
 
 const sameCell = (a, b) => a?.i === b.i && a?.j === b.j;
 
-/** A return to the still-topmost cell reverses the existing fade instead of swapping depth order. */
+/** A return to the departing cell cancels the handoff and keeps its depth tie priority. */
 export function departureAfterMove(previous, position, departing) {
   if (!previous || sameCell(previous, position)) return departing;
   if (sameCell(departing, position)) return null;
   return { i: previous.i, j: previous.j };
 }
 
-/** Limit exit by time as well as distance. Don't let the arrival band reopen the rear portal. */
+function neighborFade(position, cell, plotAt) {
+  const plot = plotAt(cell.i, cell.j);
+  const edges = edgesOf(plot), { x, z } = metersInCell(position, cell.i, cell.j, plotAt);
+  const width = Math.min(MAX_NEIGHBOR_FADE_METERS, EDGE_FADE_FRACTION * Math.min(
+    (edges.east + edges.west) / 2, (edges.north + edges.south) / 2,
+  ));
+  return 1 - smoothstep(0, width, distanceToPlot(plot, x, z));
+}
+
+/** Fade out from the old footprint in metres, independent of the receiving plot or elapsed time. */
 export function createPortalTransition(plotAt) {
-  let previous, from, startedAt, result;
-  return (position, now) => {
+  let previous, from, result;
+  return position => {
     const crossed = !sameCell(previous, position);
     const moved = crossed || previous.u !== position.u || previous.v !== position.v;
-    if (!moved && !result.departedCell) return result;
+    if (!moved) return result;
+    if (crossed) from = departureAfterMove(previous, position, result?.departedCell);
 
-    if (crossed) {
-      from = departureAfterMove(previous, position, result?.departedCell);
-      startedAt = now;
-    } else if (from && !result.departedCell) {
-      // A deliberate step back toward the old seam may start a fresh arrival fade.
-      const approach = (from.i - position.i) * (position.u - previous.u)
-        + (from.j - position.j) * (position.v - previous.v);
-      if (approach > 0) from = null;
-    }
-
-    const exit = from && startedAt !== null ? 1 - smoothstep(0, DEPARTURE_MS, now - startedAt) : 0;
-    const blend = blendAt(position, plotAt, undefined, exit > 0 ? from : null, true);
-    let departedCell = null;
+    const blend = blendAt(position, plotAt, undefined, null, true);
     for (const slot of blend.slots) {
-      if (!from || !sameCell(slot, from)) continue;
-      slot.weight *= exit;
+      if (!slot.visible || sameCell(slot, position)) continue;
+      slot.weight = Math.min(slot.weight, neighborFade(position, slot, plotAt));
       slot.visible = slot.weight > RENDER_WEIGHT_MIN;
-      if (slot.visible) departedCell = from;
     }
-    // Seal a finished departure even if the receiving plot's arrival band gets wider again.
-    if (!departedCell) startedAt = null;
+    let departedCell = null;
+    let departingOutsideRange = null;
+    if (from) {
+      const weight = neighborFade(position, from, plotAt);
+      const visible = weight > RENDER_WEIGHT_MIN;
+      const slot = blend.slots.find(slot => sameCell(slot, from));
+      if (slot) Object.assign(slot, { weight, visible });
+      else if (visible) blend.slots.push({ ...from, weight, visible });
+      if (visible) departedCell = from;
+      else departingOutsideRange = from;
+    }
     previous = { ...position };
-    result = { blend, departedCell };
+    result = { blend, departedCell, departingOutsideRange };
     return result;
   };
 }

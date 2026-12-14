@@ -2,7 +2,7 @@
 // worlds blend at their borders. No three.js and no DOM, so every rule here is unit-tested.
 
 import {
-  bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters,
+  bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters, seamIsOpen,
 } from './boundaries.js';
 
 export const BAND_METERS = 24;          // generic atlas default; the host supplies its padded edge width
@@ -69,7 +69,16 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
     const candidates = worldsSorted.filter(world => !neighbours.includes(world));
     if (!candidates.length) {
       // Fewer worlds than a cell has neighbours: repeats are unavoidable, so fall back to a random draw.
-      return drawRandom(i, j);
+      // In filtered maps, don't put a sealed edge in front of an authored entrance if an open
+      // world is available instead. A Seijaku copy immediately south would seal both courtyards.
+      const fallback = drawRandom(i, j);
+      const sides = ['east', 'west', 'south', 'north'];
+      const blocksGate = fallback.plot?.openings && neighbours.some((world, k) => {
+        const openings = world.plot?.openings;
+        return openings && (openings.some(opening => opening.side === sides[k ^ 1])
+          || fallback.plot.openings.some(opening => opening.side === sides[k]));
+      });
+      return blocksGate ? worldsSorted.find(world => !world.plot?.openings) ?? fallback : fallback;
     }
     const weights = candidates.map(world => {
       if (matching === 'random') return 1;
@@ -134,7 +143,10 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
     const overlaps = crossesX
       ? z >= -nextEdges.north && z <= nextEdges.south
       : x >= -nextEdges.west && x <= nextEdges.east;
-    if (!overlaps) {
+    const exitSide = crossesX ? (di > 0 ? 'east' : 'west') : (dj > 0 ? 'south' : 'north');
+    const entrySide = crossesX ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
+    const transverse = crossesX ? z : x;
+    if (!overlaps || !seamIsOpen(plot, exitSide, transverse) || !seamIsOpen(nextPlot, entrySide, transverse)) {
       if (crossesX) dx = 0;
       else dz = 0;
       continue;

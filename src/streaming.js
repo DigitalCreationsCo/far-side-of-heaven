@@ -88,7 +88,7 @@ function directionalCandidates(atlas, position, depths, movement) {
   const candidates = [];
   for (const [side, [di, dj]] of Object.entries(directions)) {
     if (distances[side] < depths[side] && approachingSide(side)) {
-      candidates.push({ side, distance: distances[side], id: atlas.worldAt(i + di, j + dj).id });
+      candidates.push({ side, distance: distances[side], i: i + di, j: j + dj, id: atlas.worldAt(i + di, j + dj).id });
     }
   }
   return candidates.sort((a, b) => a.distance - b.distance || a.side.localeCompare(b.side));
@@ -102,7 +102,7 @@ function directionalCandidates(atlas, position, depths, movement) {
  */
 export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WORLDS } = {}) {
   const movement = createDirectionalTracker(atlas);
-  return function plan(position, blend, rasterNeighbor) {
+  return function plan(position, blend, rasterNeighbor, departingOutsideRange) {
     const { i, j } = position;
     const current = atlas.worldAt(i, j);
     const movementSample = movement(position);
@@ -119,6 +119,7 @@ export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WO
     if (priorityNeighbor) add(atlas.worldAt(priorityNeighbor.i, priorityNeighbor.j).id);
 
     for (const candidate of directionalCandidates(atlas, position, preloadDepths(current), movementSample)) {
+      if (candidate.i === departingOutsideRange?.i && candidate.j === departingOutsideRange?.j) continue;
       add(candidate.id);
     }
 

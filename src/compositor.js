@@ -1,5 +1,5 @@
 // Composites the offscreen images of up to four neighbouring worlds onto the canvas. Material
-// geometry is ordered strictly underneath the current world using per-world coverage masks;
+// geometry is depth ordered using per-world coverage masks;
 // sky/backdrop pixels deliberately crossfade globally so atmospheres can envelop the player.
 import * as THREE from '../vendor/three/three.module.js';
 
@@ -17,6 +17,8 @@ const fragmentShader = /* glsl */`
   uniform sampler2D preview0, preview1, preview2, preview3;
   uniform sampler2D coverage0, coverage1, coverage2, coverage3;
   uniform vec4 reveal, hasPreview, opacity, exteriorOpacity;
+  uniform vec4 unitsPerMeter;
+  #include <packing>
 
   vec3 sampleWorld(sampler2D live, sampler2D preview, float ready, float cached, vec3 mist) {
     if (ready >= 1.0) return texture2D(live, vUv).rgb;
@@ -29,8 +31,9 @@ const fragmentShader = /* glsl */`
     vec3 color1 = sampleWorld(map1, preview1, reveal.y, hasPreview.y, haze);
     vec3 color2 = sampleWorld(map2, preview2, reveal.z, hasPreview.z, haze);
     vec3 color3 = sampleWorld(map3, preview3, reveal.w, hasPreview.w, haze);
-    vec4 mask = vec4(texture2D(coverage0, vUv).a, texture2D(coverage1, vUv).a,
-                     texture2D(coverage2, vUv).a, texture2D(coverage3, vUv).a);
+    vec4 m0 = texture2D(coverage0, vUv), m1 = texture2D(coverage1, vUv);
+    vec4 m2 = texture2D(coverage2, vUv), m3 = texture2D(coverage3, vUv);
+    vec4 mask = vec4(m0.a, m1.a, m2.a, m3.a);
     vec4 inside = step(vec4(0.75), mask);
     vec4 empty = 1.0 - step(vec4(0.25), mask);
 
@@ -51,12 +54,20 @@ const fragmentShader = /* glsl */`
     color = mix(color, color2, exterior.z);
     color = mix(color, color3, exterior.w);
 
-    // Slots are already sorted bottom-to-top. Because the current world is last and has opacity
-    // one, its material geometry always wins; neighbours can never screen-blend over it.
-    color = mix(color, color0, inside.x * opacity.x);
-    color = mix(color, color1, inside.y * opacity.y);
-    color = mix(color, color2, inside.z * opacity.z);
-    color = mix(color, color3, inside.w * opacity.w);
+    // Convert each view's depth to metres. Each surface transmits only through the layers closer
+    // than itself. At equal depth, the existing slot order breaks ties deterministically.
+    vec4 depthCode = vec4(unpackRGBToDepth(m0.rgb), unpackRGBToDepth(m1.rgb),
+                          unpackRGBToDepth(m2.rgb), unpackRGBToDepth(m3.rgb));
+    vec4 d = (exp2(depthCode * 32.0) - 1.0) / unitsPerMeter;
+    vec4 a = inside * opacity;
+    vec4 t = 1.0 - a;
+    float n01 = step(d.y, d.x), n02 = step(d.z, d.x), n03 = step(d.w, d.x);
+    float n12 = step(d.z, d.y), n13 = step(d.w, d.y), n23 = step(d.w, d.z);
+    color = color * t.x * t.y * t.z * t.w
+      + color0 * a.x * (1.0 - n01 * a.y) * (1.0 - n02 * a.z) * (1.0 - n03 * a.w)
+      + color1 * a.y * (1.0 - (1.0 - n01) * a.x) * (1.0 - n12 * a.z) * (1.0 - n13 * a.w)
+      + color2 * a.z * (1.0 - (1.0 - n02) * a.x) * (1.0 - (1.0 - n12) * a.y) * (1.0 - n23 * a.w)
+      + color3 * a.w * (1.0 - (1.0 - n03) * a.x) * (1.0 - (1.0 - n13) * a.y) * (1.0 - (1.0 - n23) * a.z);
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -65,8 +76,8 @@ const sameCell = (a, b) => Boolean(a && b && a.i === b.i && a.j === b.j);
 const opacityOf = slot => slot?.opacity ?? slot?.weight ?? 0;
 
 /**
- * Returns visible slots in bottom-to-top compositing order. Diagonal cells are lowest, cardinal
- * neighbours next, and the current cell always last. Weights break ties deterministically.
+ * Returns the bottom-to-top tie order for equal-depth pixels: diagonals, cardinal neighbours,
+ * occupied cell, then any active departure. Weights break ties within a role.
  */
 export function orderSlotsForCompositing(slots, currentCell, topCell = currentCell) {
   const role = slot => {
@@ -103,6 +114,7 @@ export function createCompositor(renderer) {
     hasPreview: { value: new THREE.Vector4() },
     reveal: { value: new THREE.Vector4() }, opacity: { value: new THREE.Vector4() },
     exteriorOpacity: { value: new THREE.Vector4() },
+    unitsPerMeter: { value: new THREE.Vector4(1, 1, 1, 1) },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -138,7 +150,7 @@ export function createCompositor(renderer) {
   /**
    * @param slots entries of { texture | null, preview, reveal, weight, coverage } from blend slots
    * @param currentCell { i, j } of the player's cell; only this cell may fill exterior gaps
-   * @param topCell { i, j } of the foreground cell during the departure fade
+   * @param topCell { i, j } of the cell that wins equal-depth ties during departure
    */
   function draw(slots, currentCell, topCell = currentCell) {
     const visible = slots.filter(slot => opacityOf(slot) > 0);
@@ -158,6 +170,7 @@ export function createCompositor(renderer) {
       uniforms.reveal.value.setComponent(k, slot?.texture ? slot.reveal : 0);
       const opacity = opacityOf(slot);
       uniforms.opacity.value.setComponent(k, opacity);
+      uniforms.unitsPerMeter.value.setComponent(k, slot?.unitsPerMeter ?? 1);
       uniforms.exteriorOpacity.value.setComponent(k, sameCell(slot, currentCell) ? opacity : 0);
     }
     renderer.setRenderTarget(null);

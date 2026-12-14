@@ -47,6 +47,22 @@ const pose = { x: 0, y: 1, z: 0, pitch: 0, heading: 0, fov: 60 };
 const frame = { time: 0, dt: 0, weight: 1, captureCoverage: true };
 
 describe('coverage mask capture', () => {
+  it('clips both the color raster and nearest-surface coverage for hard plots', async () => {
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+    const plot = createBoundaryPlot({ hardClip: true, shape: { type: 'rect', center: [0, 0], width: 20, depth: 10 } }, {});
+    const { host, world, calls } = await hostWithScene({ scene, plot });
+    host.draw(world, pose, frame);
+    const draws = calls.filter(call => call.type === 'render');
+    expect(draws.at(-2).planes).toHaveLength(4);
+    expect(draws.filter(call => call.override)).toHaveLength(1);
+    expect(draws.at(-1).planes).toEqual(draws.at(-2).planes);
+    const shader = { fragmentShader: 'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );' };
+    draws.at(-1).override.onBeforeCompile(shader);
+    expect(shader.fragmentShader).toContain('packDepthToRGB');
+    host.dispose();
+  });
+
   it('renders an unclipped outside pass followed by an EqualDepth boundary-clipped pass', async () => {
     const scene = new THREE.Scene();
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));

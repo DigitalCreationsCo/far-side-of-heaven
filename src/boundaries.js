@@ -16,6 +16,12 @@ export function validateWorldBoundary(boundary) {
   const problems = [];
   const need = (condition, problem) => { if (!condition) problems.push(problem); };
   if (!boundary || typeof boundary !== 'object' || Array.isArray(boundary)) return ['boundary must be an object'];
+  if (boundary.hardClip !== undefined) need(typeof boundary.hardClip === 'boolean', 'hardClip must be boolean');
+  if (boundary.openings !== undefined) {
+    need(Array.isArray(boundary.openings) && boundary.openings.every(opening =>
+      ['west', 'east', 'north', 'south'].includes(opening?.side) && pair(opening?.span) && opening.span[0] < opening.span[1]),
+    'openings must specify a side and an increasing span in plot metres');
+  }
   if (boundary.plot !== undefined) {
     need(boundary.plot && typeof boundary.plot === 'object' && !Array.isArray(boundary.plot), 'plot must be an object');
     if (boundary.plot && typeof boundary.plot === 'object') {
@@ -207,8 +213,30 @@ export function createBoundaryPlot(boundary, manifest) {
   }
   return {
     shape, frame, edges, bands: fadeBandsOf(edges),
+    hardClip: boundary.hardClip === true, openings: boundary.openings,
     distancesAt: (x, z) => edgeDistancesAt(shape, frame, x, z),
   };
+}
+
+/** A border without authored openings is open everywhere; an empty list seals all sides. */
+export function seamIsOpen(plot, side, transverse) {
+  return !plot?.openings || plot.openings.some(opening =>
+    opening.side === side && transverse >= opening.span[0] && transverse <= opening.span[1]);
+}
+
+/** Shortest ground-plane distance from a metric plot point to the authored footprint. */
+export function distanceToPlot(plot, x, z) {
+  if (!plot?.shape) {
+    const edges = edgesOf(plot);
+    return Math.hypot(Math.max(0, x - edges.east, -x - edges.west), Math.max(0, z - edges.south, -z - edges.north));
+  }
+  const { frame, shape } = plot;
+  const [sceneX, sceneZ] = scenePointFromPlotMeters(frame, x, z);
+  const dx = sceneX - shape.center[0], dz = sceneZ - shape.center[1];
+  const [localX, localZ] = rotateToLocal(dx, dz, shape.rotation ?? 0);
+  const distance = shape.type === 'circle' ? Math.max(0, Math.hypot(dx, dz) - shape.radius)
+    : Math.hypot(Math.max(0, Math.abs(localX) - shape.width / 2), Math.max(0, Math.abs(localZ) - shape.depth / 2));
+  return distance / frame.unitsPerMeter;
 }
 
 /** Uniform legacy plot used when only a scalar halfSize is available. */

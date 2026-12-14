@@ -28,13 +28,13 @@ screen-space or cell-size constants.
    speed, 120 m is roughly ten seconds of lead time.
 3. **Visible/fade ring** — the innermost 20% of each edge distance. At most two worlds are rasterized,
    even if three are resident or four cells mathematically contribute at a corner.
-4. **Exit** — the departing cell stops drawing at the end of its spatial fade or after 300 ms,
-   whichever comes first, even when the player stops at the seam. The host disposes the world if no
-   other nearby cell needs it. Adapter `dispose()` implementations must release geometries, materials,
-   textures, and private render targets they own.
+4. **Exit** — the departing cell fades with distance to its own footprint, not a timer or the size
+   of the entered cell. Beyond the fade range, the host disposes the world if no other nearby cell
+   needs it. Adapter `dispose()` implementations must release geometries, materials, textures, and
+   private render targets they own.
 
 The prefetch and build rings are direction-aware. Standing still does not keep every behind-the-player
-world alive; visible worlds remain resident until their fade is complete.
+world alive outside its distance fade; visible worlds remain resident until their fade is complete.
 
 ## Layer scheduler
 
@@ -88,6 +88,8 @@ profiling. Without the parameter the tier is adaptive; coarse-pointer/mobile dev
 Portal-correct compositing needs coverage information. Naively it costs two complete depth-only scene
 renders for every visible layer. The host reduces that cost by:
 
+- storing depth in the existing coverage texture's RGB channels to compare worlds without an extra target;
+- using a single clipped depth pass for hard-clipped colour scenes;
 - rendering coverage masks at the same reduced resolution as a neighbour, or a lower fraction for the
   current world;
 - spacing updates out according to the quality tier;

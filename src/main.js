@@ -127,9 +127,8 @@ async function start() {
       lastSavedAt = now;
     }
 
-    const nextPortal = portalTransition(position, now);
-    const { blend, departedCell } = nextPortal;
-    // A departure can finish while stopped; otherwise looking around doesn't change residency.
+    const nextPortal = portalTransition(position);
+    const { blend, departedCell, departingOutsideRange } = nextPortal;
     if (nextPortal !== portal) {
       if (tracePerformance && portal?.departedCell && !departedCell) {
         log('debug', `departure finished for cell ${portal.departedCell.i},${portal.departedCell.j}`);
@@ -139,7 +138,7 @@ async function start() {
       // Rasterize only the current cell and one contributor; speculative residency can use a third.
       renderSlots = selectRenderLayers(visibleSlots, position, { maxLayers: MAX_RENDER_LAYERS, departedCell });
       const rasterNeighbor = renderSlots.find(slot => slot.i !== position.i || slot.j !== position.j);
-      const ids = plan(position, blend, rasterNeighbor);
+      const ids = plan(position, blend, rasterNeighbor, departingOutsideRange);
       const idsKept = [...new Set(ids)];
       const prefetchIdsKept = [...new Set([...idsKept, ...assetPrefetchPlan(position)])];
       const key = `${idsKept.join(',')}|${prefetchIdsKept.join(',')}`;
@@ -264,7 +263,7 @@ async function start() {
       });
       return {
         texture, coverage, reveal: 1, manifest, ordinal,
-        i: cell.i, j: cell.j, weight: cell.weight, opacity, mode: displayMode,
+        i: cell.i, j: cell.j, weight: cell.weight, opacity, mode: displayMode, unitsPerMeter: cameraFrame.unitsPerMeter,
       };
     };
 

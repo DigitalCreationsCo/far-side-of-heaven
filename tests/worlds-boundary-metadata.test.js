@@ -1,12 +1,18 @@
 import { describe, it, expect, vi } from 'vitest';
-import { advance, metersInCell, toWorldFrame } from '../src/atlas.js';
-import { createBoundaryPlot, shapeContains } from '../src/boundaries.js';
+import { advance, createAtlas, metersInCell, toWorldFrame } from '../src/atlas.js';
+import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
-import { boundary as seijakuBoundary } from '../worlds/seijaku/world.js';
+import { boundary as seijakuBoundary, create as createSeijaku } from '../worlds/seijaku/world.js';
 
 describe('Seijaku fence-aligned plot', () => {
   const plot = createBoundaryPlot(seijakuBoundary, { unitsPerMeter: 1 });
   const plotAt = (i, j) => i === 0 && j === 0 ? plot : 300;
+
+  it('keeps the front gate connected when debugging with just Seijaku and Lanternfall', () => {
+    const atlas = createAtlas([{ id: 'seijaku', halfSize: 28, plot }, { id: 'lanternfall', halfSize: 300 }],
+      { start: 'seijaku' });
+    expect(atlas.worldAt(0, 1).id).toBe('lanternfall');
+  });
 
   it.each([
     [{ i: 1, j: 0, u: -0.999, v: -0.3 }, -0.5, 0, { u: -1, v: -0.3 }],
@@ -20,37 +26,75 @@ describe('Seijaku fence-aligned plot', () => {
     expect(end.v).toBeCloseTo(edge.v);
   });
 
-  it('crosses only one cell when stepping from an inside corner toward a shared edge', () => {
+  it('keeps an inside corner sealed in both directions', () => {
     const start = { i: 0, j: 0, u: 0.99, v: 0.99 };
-    const end = advance(start, 0.2, 0.2, plotAt);
-    expect(end).toMatchObject({ i: 0, j: 1 });
-    const fromGarden = metersInCell(end, 0, 0, plotAt);
-    const startMeters = metersInCell(start, 0, 0, plotAt);
-    expect(fromGarden.x - startMeters.x).toBeCloseTo(0.2);
-    expect(fromGarden.z - startMeters.z).toBeCloseTo(0.2);
+    expect(advance(start, 0.2, 0.2, plotAt)).toEqual({ i: 0, j: 0, u: 1, v: 1 });
   });
 
-  it('includes the wall caps and gate roof, but not the decorative lawn beyond them', () => {
-    for (const [x, z] of [[-15.33, -27.33], [14.33, 31.33], [0.05, 31.99]]) {
+  it('includes the wall caps but excludes the gate overhang and decorative lawn', () => {
+    for (const [x, z] of [[-15.33, -27.33], [14.33, 31.33], [0.05, 31.33]]) {
       expect(shapeContains(plot.shape, x, z)).toBe(true);
     }
-    expect(shapeContains(plot.shape, 0, 32.01)).toBe(false);
+    expect(shapeContains(plot.shape, 0.05, 31.35)).toBe(false);
     expect(shapeContains(plot.shape, 14.35, 0)).toBe(false);
+  });
+
+  it('measures the actual corner distance to the wall rather than a single axis', () => {
+    expect(distanceToPlot(plot, plot.edges.east + 3, plot.edges.south + 4)).toBeCloseTo(5);
+    expect(distanceToPlot(plot, 0, 0)).toBe(0);
+  });
+
+  it('rejects malformed gate and hard-clip metadata', () => {
+    expect(validateWorldBoundary({ ...seijakuBoundary, hardClip: 'yes', openings: [null] })).toHaveLength(2);
+    expect(validateWorldBoundary({ ...seijakuBoundary, openings: [{ side: 'north', span: [2, 1] }] })).toHaveLength(1);
   });
 
   it.each([
     ['west', -1, 0, -0.84], ['east', 1, 0, -0.84],
     ['north', 0, -1, 0.85], ['south', 0, 1, 0.85],
-  ])('crosses just outside the %s fence, even off the plot centreline', (side, di, dj, tangent) => {
+  ])('does not cross solid wall at the %s fence', (side, di, dj, tangent) => {
     const position = { i: 0, j: 0, u: di || tangent, v: dj || tangent };
     const world = { origin: plot.frame.center, yaw: plot.frame.yaw };
     const before = toWorldFrame(world, metersInCell(position, 0, 0, plotAt), 0);
     expect(shapeContains(plot.shape, before.x, before.z), side).toBe(true);
-    const crossed = advance(position, di * 0.05, dj * 0.05, plotAt);
-    expect(crossed).toMatchObject({ i: di, j: dj });
-    const after = toWorldFrame(world, metersInCell(crossed, 0, 0, plotAt), 0);
-    expect(shapeContains(plot.shape, after.x, after.z), side).toBe(false);
+    expect(advance(position, di * 0.05, dj * 0.05, plotAt)).toEqual(position);
   });
+
+  it('preserves transverse position and overshoot through the gate, then back again', () => {
+    const start = { i: 0, j: 0, u: -1.75 / plot.edges.west, v: 0.9 };
+    const entered = advance(start, 0, 0.2, plotAt);
+    expect(entered).toMatchObject({ i: 0, j: 1 });
+    const before = metersInCell(start, 0, 0, plotAt), after = metersInCell(entered, 0, 0, plotAt);
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.z - before.z).toBeCloseTo(0.2);
+    expect(advance(entered, 0, -0.2, plotAt).v).toBeCloseTo(start.v);
+    expect(advance({ ...entered, u: 0 }, 0, -0.2, plotAt)).toEqual({ ...entered, u: 0, v: -1 });
+  });
+});
+
+it('opens the authored gate while preserving the sky and making custom effects honor clipping', async () => {
+  const effect = { isShaderMaterial: true, uniforms: {}, vertexShader: 'vertex', fragmentShader: 'fragment' };
+  const sky = { isShaderMaterial: true, uniforms: { uPano: {} } };
+  const scenery = { isShaderMaterial: false };
+  const page = { window: { __scene: { traverse: visit => visit({ material: [effect, sky, scenery] }) } } };
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  try {
+    const loadPage = vi.fn(async () => page);
+    expect(await createSeijaku({ loadPage, quality: 'critical' })).toBe(page);
+    const [path, options] = loadPage.mock.calls[0];
+    expect(path).toContain('noao');
+    expect(options.readyWhen({ document: { getElementById: () => null } })).toBe(true);
+    const gate = 'const geos = [], cx = sx * (lw / 2 + 0.01); g.add(leaf);'
+      + 'const sill = new THREE.Mesh(boxUV(new THREE.BoxGeometry(w + 0.5, 0.1, 0.56)';
+    expect(options.transform(gate)).toContain('leafOffset.add(leaf)');
+    expect(() => options.transform('')).toThrow(/front gate/);
+    expect(effect.clipping).toBe(true);
+    expect(effect.fragmentShader).toContain('#include <clipping_planes_fragment>');
+    expect(sky.clipping).toBeUndefined();
+    expect(scenery.clipping).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('fetchBoundaryMetadata', () => {

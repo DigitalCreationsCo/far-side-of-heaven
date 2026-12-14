@@ -96,6 +96,17 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   coverageNearestMaterial.depthFunc = THREE.LessEqualDepth;
   coverageInsideMaterial.depthFunc = THREE.EqualDepth;
   coverageUnclippedMaterial.depthFunc = THREE.LessEqualDepth;
+  // Keep the coverage class in alpha and write view-space depth to RGB. Unlike device depth,
+  // reciprocal clip W in a perspective pass doesn't depend on its near/far planes.
+  const packCoverageDepth = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'vec3( 1.0 - fragCoordZ ), opacity',
+      'packDepthToRGB( log2( 1.0 + 1.0 / gl_FragCoord.w ) / 32.0 ), opacity',
+    );
+  };
+  for (const material of [coverageNearestMaterial, coverageInsideMaterial, coverageUnclippedMaterial]) {
+    material.onBeforeCompile = packCoverageDepth;
+  }
   const positionA = new THREE.Vector3(), positionB = new THREE.Vector3();
   let activeId;
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -300,7 +311,9 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
       renderer.autoClear = false;
       const hiddenCache = new Map(), transmissionCache = new Map();
       try {
-        if (world.instance?.coverageClip === false) {
+        if (world.manifest.plot?.hardClip) {
+          renderCoveragePass(world, coverageUnclippedMaterial, world.coveragePlanes, hiddenCache, transmissionCache, coverageRadiusMeters);
+        } else if (world.instance?.coverageClip === false) {
           renderCoveragePass(world, coverageUnclippedMaterial, [], hiddenCache, transmissionCache, coverageRadiusMeters);
         } else {
           renderCoveragePass(world, coverageNearestMaterial, [], hiddenCache, transmissionCache, coverageRadiusMeters);
@@ -351,6 +364,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   function takeOwnership(world) {
     if (owner) suspendWorldFrame(renderer, owner.state);
     owner = world;
+    if (world.manifest?.plot?.hardClip) world.state.properties.clippingPlanes = world.coveragePlanes;
     beginWorldFrame(renderer, world.state, world.outputCurrent ?? outputOf(world, 0));
   }
 

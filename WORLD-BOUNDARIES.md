@@ -102,17 +102,29 @@ innermost 20% → neighbour fade/portal activates
 edge        → crossing into the adjacent atlas cell
 ```
 
-There is no fixed 24 m fade cap. In a 200 m half-size world the band can be 40 m; in a 10 m half-size
-world it is 2 m. This is intentional: arrival width follows the world's actual boundary. On exit,
-the departing layer fades out within 300 ms even if the player stops inside the arrival band.
-It stays hidden until the player moves back toward that seam.
-Fades and streaming measure distance to those grid seams, not to the curved visual silhouette:
-standing at the west edge of a circular plot does not open portals to the north or south.
+Grid seams determine which neighbours can arrive; a circular silhouette at the west edge does not
+open north or south portals. A neighbour's fade also falls off with the shortest distance to its
+own footprint, over 20% of its smaller half-span (at most 12 m). A departure uses only this
+distance fade, independent of the receiving world's size or time spent at the seam. Standing
+still holds the same opacity. Once the old layer is out of range, the host releases it unless
+another cell still needs the same world instance.
 
 Movement resolves the first seam hit by the step. Where two grid edges overlap, distance along
 the seam carries through in metres. Outside that overlap, the seam blocks the crossing and the
 player can slide along it instead of skipping into a third cell. This does not add wall or prop
 collision inside a plot.
+
+## Hard walls and gates
+
+Set `hardClip: true` on `boundary` to clip the colour image and coverage to `shape`, even when the
+world is the only visible layer. The adapter must make custom material shaders honor renderer
+clipping planes; the sky is still backdrop, not material geometry. To seal movement edges separately,
+set `openings` to a list of `{ side, span: [min, max] }` entries. Measure the span in metres from the
+plot origin along the edge (x for north/south, z for east/west). Omit `openings` for free edges;
+use `[]` to seal all edges. A crossing must satisfy both plots' openings.
+
+Seijaku's 29.68 m by 58.68 m footprint ends at the outer wall trim. Only the south front gate
+admits crossings. The decorative lawn and the part of the gate eave beyond the wall do not draw.
 
 Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
 long before the fade starts, and may represent it as an impostor during the early part of the fade.
@@ -124,14 +136,12 @@ the second raster slot until it fades, even if a different neighbour has a highe
 
 Material geometry is portal-accurate by default:
 
-1. While the player approaches a boundary, the current world is topmost wherever it has valid opaque
-   inside-boundary coverage.
+1. Overlapping valid material is ordered by distance along the view in metres, regardless of which
+   world the player occupies. Nearer geometry can cover more distant ships in the occupied world.
 2. Neighbour geometry is clipped by that neighbour's own boundary shape unless the adapter explicitly
    declares unclipped exterior material with `coverageClip: false`.
-3. Immediately after a crossing, the departing world may remain topmost only for its short departure
-   fade; otherwise the entered world would pop in underneath a world that is supposed to be receding.
-   An immediate reversal into the still-topmost world does not flip the stack. Outside that fade,
-   neighbours never draw over current-world material geometry.
+3. The occupied cell and active departure are priority tie-breakers at equal depth. A material's
+   opacity still follows the cell's fade, so a partially faded wall only partially occludes.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
    from material coverage so they can crossfade globally instead of behaving like walls.
 5. Outside-only material is an exterior fallback, not sky. Only the occupied cell can fill gaps
@@ -143,9 +153,6 @@ visibly extends beyond its plot edge only because the boundary was measured inco
 boundary. If large opaque scenery intentionally continues beyond the walkable plot — open ocean,
 storm water, canyon walls, or an orbital fleet — use `coverageClip: false` so it remains visible and
 continues to occlude skies instead of becoming a clipped silhouette.
-
-Seijaku's movement axes align with its axis-aligned courtyard. Its 29.68 m by 59.34 m footprint
-includes the wall caps and south gate eave, without extending the portal to the decorative lawn.
 
 ## Floor alignment
 
@@ -198,8 +205,8 @@ material intentionally continues beyond the walkable plot and must still occlude
 worlds. Typical examples are an ocean surrounding a floating island, a storm lake extending beyond a
 canoe plot, or spacecraft kilometres outside an empty space plot.
 
-This setting does not weaken the layering rule: current-world material geometry still composites above
-neighbours. It only controls whether this world's own boundary clips its material coverage. Do not use
+This setting does not change depth ordering. It only controls whether the boundary clips coverage,
+and `hardClip` takes precedence. Do not use
 it to paper over an incorrectly measured boundary, and do not use it merely as a performance switch,
 even though the unclipped path needs one depth pass instead of two.
 

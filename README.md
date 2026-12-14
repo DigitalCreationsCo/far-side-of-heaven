@@ -98,9 +98,9 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   positional ring; world construction begins in an inner ring with enough lead time to hide loading.
   Up to three worlds may be resident: current, the visible departure or strongest neighbour, and
   one directional preload. Scene readiness alone never makes a world visible.
-- **Portal compositing** (`src/compositor.js`). Material geometry is clipped to the authored boundary;
-  the current world wins while approaching. After crossing, the departure fade ends within 300 ms,
-  even if you stop just across the seam. Movement crosses only along the shared part of a border.
+- **Portal compositing** (`src/compositor.js`). Nearer material geometry hides farther geometry even
+  across worlds. The departure fade and unload range follow distance from the departing world.
+  Seijaku clips scenery at its walls and allows crossings only through the front gate.
   A neighbour fades in from its first valid raster, including when it first appears as an impostor.
   Only the occupied world fills gaps with exterior ground; the old exterior ground stops drawing
   at the crossing, while in-bound geometry and skies can still fade.

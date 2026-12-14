@@ -72,6 +72,8 @@ upstream asset with a resized, cropped, recompressed or subset version.
 
 See [WORLD-BOUNDARIES.md](WORLD-BOUNDARIES.md) for the exact boundary schema, rotation convention,
 coverage annotations, validation rules, and common measurement mistakes.
+For a fenced world, `boundary.hardClip` clips the colour pass as well as coverage, and
+`boundary.openings` limits crossings to authored gates.
 
 ## 4. Pick the adapter that fits
 
