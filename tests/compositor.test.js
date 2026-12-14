@@ -21,12 +21,12 @@ describe('orderSlotsForCompositing', () => {
       .toEqual(['weak', 'strong', 'current']);
   });
 
-  it('can keep a departing cell above the entered cell while its weight fades out', () => {
+  it('gives the entered cell equal-depth priority even while the old world is visible', () => {
     const entered = slot(1, 0, 1, 'entered');
     const departed = slot(0, 0, 0.35, 'departed');
     const neighbour = slot(1, 1, 0.8, 'neighbour');
-    expect(orderSlotsForCompositing([entered, departed, neighbour], { i: 1, j: 0 }, { i: 0, j: 0 }).map(entry => entry.id))
-      .toEqual(['neighbour', 'entered', 'departed']);
+    expect(orderSlotsForCompositing([entered, departed, neighbour], { i: 1, j: 0 }).map(entry => entry.id))
+      .toEqual(['departed', 'neighbour', 'entered']);
   });
 
   it('drops null and invisible slots and is deterministic without a current cell', () => {
@@ -81,10 +81,10 @@ describe('createCompositor drawing state', () => {
       { texture, reveal: 1, weight: 0.7, opacity: 0.2, i: 0, j: 0 },
       { texture, reveal: 1, weight: 1, opacity: 1, i: 1, j: 0 },
       { texture, reveal: 1, weight: 0.4, opacity: 0.1, i: 1, j: 1 },
-    ], { i: 1, j: 0 }, { i: 0, j: 0 });
+    ], { i: 1, j: 0 });
     const uniforms = renderer.calls[0].material.uniforms;
-    expect(uniforms.opacity.value.toArray()).toEqual([0.1, 1, 0.2, 0]);
-    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    expect(uniforms.opacity.value.toArray()).toEqual([0.1, 0.2, 1, 0]);
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 0, 1, 0]);
     compositor.draw([
       { texture, reveal: 1, weight: 1, opacity: 1, i: 0, j: 0 },
       { texture, reveal: 1, weight: 0.7, opacity: 0.2, i: 1, j: 0 },

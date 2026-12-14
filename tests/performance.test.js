@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createQualityController, estimateRenderTargetBytes, layerModeForCell, layerModeWithHysteresis, QUALITY_TIERS,
-  rememberImpostorRefresh, qualityTierIndex, coverageScaleForCell, renderScaleForCell, renderScaleForNeighbor, selectRenderLayers, shouldRefreshImpostor,
+  createQualityController, estimateRenderTargetBytes, QUALITY_TIERS,
+  rememberImpostorRefresh, qualityTierIndex, coverageScaleForCell, renderScaleForCell, selectRenderLayers, shouldRefreshImpostor,
 } from '../src/performance.js';
 
 describe('render layer selection', () => {
@@ -17,7 +17,7 @@ describe('render layer selection', () => {
     expect(selected.map(slot => slot.id)).toEqual(['current', 'east']);
   });
 
-  it('permits repeated uses of one world at different cell poses and ignores negligible weights', () => {
+  it('permits repeated uses of one world at different cell poses', () => {
     const slots = [
       { i: 0, j: 0, id: 'current', weight: 1 },
       { i: 1, j: 1, id: 'east', weight: 0.4 },
@@ -35,6 +35,16 @@ describe('render layer selection', () => {
       { i: 1, j: 1, id: 'diagonal', weight: 0.45 },
     ];
     expect(selectRenderLayers(slots, { i: 0, j: 0 })[1].id).toBe('diagonal');
+  });
+
+  it('discovers a faint neighbour ahead even while a stronger layer remains in range behind', () => {
+    const current = { i: 0, j: 0, weight: 1 };
+    const north = { i: 0, j: -1, weight: 0.001 };
+    const south = { i: 0, j: 1, weight: 0.9 };
+    const slots = [current, north, south];
+    expect(selectRenderLayers(slots, current, { heading: 0 })).toEqual([current, north]);
+    expect(selectRenderLayers(slots, current, { heading: Math.PI })).toEqual([current, south]);
+    expect(selectRenderLayers([current, south], current, { heading: 0 })).toEqual([current, south]);
   });
 });
 
@@ -80,29 +90,13 @@ describe('quality tiers and representation modes', () => {
     expect(locked.tierIndex()).toBe(3);
   });
 
-  it('applies hysteresis around the live threshold and quantizes neighbour scales', () => {
+  it('keeps only the occupied or shared colour pipeline at full resolution', () => {
     const quality = QUALITY_TIERS[0];
-    expect(layerModeWithHysteresis(undefined, quality.liveWeight - 0.001, quality)).toBe('impostor');
-    expect(layerModeWithHysteresis(undefined, quality.liveWeight, quality)).toBe('live');
-    expect(layerModeWithHysteresis('live', quality.liveWeight * 0.7, quality)).toBe('live');
-    expect(layerModeWithHysteresis('live', quality.liveWeight * 0.5, quality)).toBe('impostor');
-
-    expect(renderScaleForNeighbor(0.2, quality)).toBe(quality.neighborScaleMid);
-    expect(renderScaleForNeighbor(0.5, quality)).toBe(0.75);
-    expect(renderScaleForNeighbor(0.9, quality)).toBe(1);
-
-    expect(layerModeForCell({ isCurrent: true, sameWorldAsCurrent: false, weight: 0, quality })).toBe('live');
-    expect(layerModeForCell({ isCurrent: false, sameWorldAsCurrent: true, weight: 1, quality })).toBe('impostor');
-    expect(layerModeForCell({ isCurrent: false, sameWorldAsCurrent: false, weight: 1, quality })).toBe('live');
-
-    expect(renderScaleForCell({ isCurrent: true, sameWorldAsCurrent: false, mode: 'live', weight: 0, quality })).toBe(1);
-    expect(renderScaleForCell({ isCurrent: false, sameWorldAsCurrent: true, mode: 'impostor', weight: 0.5, quality })).toBe(1);
-    expect(renderScaleForCell({ isCurrent: false, sameWorldAsCurrent: false, mode: 'impostor', weight: 0.5, quality })).toBe(quality.impostorScale);
-    expect(renderScaleForCell({ isCurrent: false, sameWorldAsCurrent: false, mode: 'live', weight: 0.5, quality })).toBe(0.75);
-
-    expect(coverageScaleForCell({ isCurrent: true, mode: 'live', weight: 1, quality })).toBe(quality.currentCoverageScale);
-    expect(coverageScaleForCell({ isCurrent: false, mode: 'impostor', weight: 1, quality })).toBe(quality.impostorScale);
-    expect(coverageScaleForCell({ isCurrent: false, mode: 'live', weight: 0.9, quality })).toBe(1);
+    expect(renderScaleForCell({ isCurrent: true, quality })).toBe(1);
+    expect(renderScaleForCell({ sameWorldAsCurrent: true, quality })).toBe(1);
+    expect(renderScaleForCell({ quality })).toBe(quality.impostorScale);
+    expect(coverageScaleForCell({ isCurrent: true, quality })).toBe(quality.currentCoverageScale);
+    expect(coverageScaleForCell({ quality })).toBe(quality.impostorScale);
   });
 });
 
@@ -122,11 +116,11 @@ describe('view-dependent impostor refresh', () => {
     expect(shouldRefreshImpostor(turned, pose, quality.impostorIntervalMs * 4, quality)).toBe(true);
   });
 
-  it('refreshes high-weight impostors sooner as they approach the live threshold', () => {
+  it('refreshes high-weight impostors sooner near the seam', () => {
     const state = rememberImpostorRefresh({}, pose, 0);
     const moved = { ...pose, x: quality.impostorDistanceMeters * 0.8 };
     expect(shouldRefreshImpostor(state, moved, quality.impostorIntervalMs, quality, 0)).toBe(false);
-    expect(shouldRefreshImpostor(state, moved, quality.impostorIntervalMs * 0.55, quality, quality.liveWeight * 0.9)).toBe(true);
+    expect(shouldRefreshImpostor(state, moved, quality.impostorIntervalMs * 0.55, quality, 0.9)).toBe(true);
   });
 });
 

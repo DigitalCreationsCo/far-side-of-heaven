@@ -101,19 +101,18 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   Up to three worlds may be resident: current, the visible departure or strongest neighbour, and
   one directional preload. Scene readiness alone never makes a world visible.
 - **Portal compositing** (`src/compositor.js`). Nearer material geometry hides farther geometry even
-  across worlds. Departure fade and unloading use distance from the old footprint, with a range
-  scaled to both plot sizes and capped at 24 m.
+  across worlds. A neighbour fades in and out over the same range: 80% of its footprint diameter,
+  capped at 30 m, measured from that footprint.
   Seijaku clips scenery at its walls and allows crossings only through the front gate.
-  A neighbour fades in from its first valid raster, including when it first appears as an impostor.
-  Only the occupied world fills gaps with exterior ground; the old exterior ground stops drawing
-  at the crossing, while in-bound geometry and skies can still fade.
+  A neighbour fades in as an impostor from its first valid raster. Crossing makes the new world
+  live and gives it exterior ground and equal-depth priority; the old world fades as an impostor.
 - **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation,
   including manual lift, relative to a fixed local datum. Only the current plot drives ground
   following. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
 - **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
-  rasterized per frame: the current cell plus the departing cell or strongest visible contributor. Low-weight neighbours
-  use temporally refreshed low-resolution impostors. Resolution, MSAA, redraw cadence, coverage cadence,
-  and coverage detail adapt to hold a 44 fps frame budget.
+  rasterized per frame: the current cell plus one nearby impostor. Contributors in the direction
+  you're looking get first choice so a world behind you doesn't hide the next discovery.
+  Resolution, MSAA, impostor and coverage cadence, and coverage detail adapt to hold a 44 fps frame budget.
 - **Coverage masks** (`src/worlds.js`). Portal coverage uses paired outside/inside depth-only passes at
   reduced and quality-dependent resolution. Coverage updates are coupled to the colour image they
   describe, cached traversals avoid duplicate scene walks, and adapters can supply replacement

@@ -1,31 +1,43 @@
 import { describe, expect, it, vi } from 'vitest';
-import { advance, blendAt, metersInCell } from '../src/atlas.js';
+import { advance, metersInCell } from '../src/atlas.js';
 import { createBoundaryPlot } from '../src/boundaries.js';
-import { RENDER_WEIGHT_MIN } from '../src/performance.js';
-import { cellCameraFrame, createPortalTransition, departureAfterMove, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
+import { cellCameraFrame, createPortalTransition, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
 import { createStreamingPlan } from '../src/streaming.js';
 
-it('preserves the topmost cell through a crossing, stationary rotation, and immediate reversal', () => {
+describe('neighbor discovery and departure', () => {
   const a = { i: 0, j: 0, u: 0.99, v: 0 };
-  const b = { i: 1, j: 0, u: -0.99, v: 0 };
-  expect(departureAfterMove(null, a, null)).toBeNull();
-  const departing = departureAfterMove(a, b, null);
-  expect(departing).toEqual({ i: 0, j: 0 });
-  expect(departureAfterMove(b, { ...b, u: -0.97 }, departing)).toBe(departing);
-  expect(departureAfterMove(b, a, departing)).toBeNull();
-  expect(departureAfterMove(a, { i: 0, j: 1 }, null)).toEqual({ i: 0, j: 0 });
-});
-
-describe('departure lifecycle', () => {
-  const a = { i: 0, j: 0, u: 0.99, v: 0 };
-  const b = { i: 1, j: 0, u: -1 + 15 / 300, v: 0 };
-  const garden = { id: 'seijaku', plot: 13 };
+  const b = { i: 1, j: 0, u: -1 + 31 / 300, v: 0 };
+  const garden = { id: 'seijaku', plot: 15 };
   const orbit = { id: 'lanternfall', plot: createBoundaryPlot({
     shape: { type: 'circle', center: [0, 0], radius: 300 },
   }, {}) };
   const atlas = { worldAt: (i, j) => (i + j) % 2 === 0 ? garden : orbit };
   const plotAt = (i, j) => atlas.worldAt(i, j).plot;
   const oldWeight = ({ blend }) => blend.slots.find(slot => slot.i === 0 && slot.j === 0)?.weight ?? 0;
+
+  it('discovers the next world 25 m before the seam even in a narrow starting plot', () => {
+    const plotAt = (i, j) => i === 0 && j === 0
+      ? { west: 20, east: 20, north: 2, south: 26 }
+      : 300;
+    const portal = createPortalTransition(plotAt);
+    const weight = v => portal({ i: 0, j: 0, u: 0, v }).blend.slots
+      .find(slot => slot.i === 0 && slot.j === 1)?.weight ?? 0;
+    expect(weight(1 / 26)).toBeGreaterThan(0);
+    expect(weight(16 / 26)).toBeGreaterThan(0.5);
+    expect(weight(1)).toBeCloseTo(1);
+  });
+
+  it('uses the same range on approach and departure from a small circular footprint', () => {
+    const plot = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 10 } }, {});
+    const portal = createPortalTransition(i => i === 0 ? plot : 100);
+    const atDistance = distance => ({ i: 1, j: 0, u: -1 + distance / 100, v: 0 });
+    expect(oldWeight(portal(atDistance(16.01)))).toBe(0);
+    expect(oldWeight(portal(atDistance(8)))).toBeCloseTo(0.5);
+    portal(a);
+    expect(oldWeight(portal(atDistance(8)))).toBeCloseTo(0.5);
+    expect(oldWeight(portal(atDistance(15.9)))).toBeGreaterThan(0);
+    expect(oldWeight(portal(atDistance(16.01)))).toBe(0);
+  });
 
   it('holds at the same distance and releases beyond the garden footprint fade', () => {
     const portal = createPortalTransition(plotAt);
@@ -36,9 +48,9 @@ describe('departure lifecycle', () => {
     expect(crossing.departedCell).toEqual({ i: 0, j: 0 });
     expect(plan(near, crossing.blend)).toContain(garden.id);
     expect(portal(near, 1400)).toBe(crossing);
-    const middle = { ...b, u: -1 + 6 / 300 };
+    const middle = { ...b, u: -1 + 15 / 300 };
     const midway = portal(middle, 1450);
-    expect(oldWeight(midway)).toBeGreaterThan(0.5);
+    expect(oldWeight(midway)).toBeCloseTo(0.5);
     expect(oldWeight(midway)).toBeLessThan(oldWeight(crossing));
     expect(plan(middle, midway.blend)).toContain(garden.id);
     const stopped = portal(b, 1300);
@@ -46,21 +58,17 @@ describe('departure lifecycle', () => {
     expect(oldWeight(stopped)).toBe(0);
     expect(plan(b, stopped.blend, undefined, stopped.departingOutsideRange)).toEqual([orbit.id]);
     expect(portal(b, 1400)).toBe(stopped);
-    const away = { ...b, u: -0.94 };
-    expect(oldWeight(portal(away, 1500))).toBe(0);
-    expect(oldWeight(portal({ ...away, v: 0.01 }, 1600))).toBe(0);
+    expect(oldWeight(portal({ ...b, v: 0.01 }))).toBe(0);
     expect(oldWeight(portal(near, 1700))).toBeGreaterThan(0);
   });
 
-  it('cancels on reversal and fades as the player moves away again', () => {
+  it('treats the cell just exited as a neighbour even on immediate reversal', () => {
     const portal = createPortalTransition(() => 10);
-    portal(a, 0);
+    portal(a);
     const near = { ...b, u: -0.99 };
-    expect(portal(near, 10).departedCell).toEqual({ i: 0, j: 0 });
-    expect(portal(a, 20).departedCell).toBeNull();
-    portal(near, 30);
-    expect(portal({ ...near, u: -0.5 }, 40).departedCell).toBeNull();
-    expect(oldWeight(portal({ ...near, u: -0.95 }, 50))).toBeGreaterThan(0);
+    expect(portal(near).departedCell).toEqual({ i: 0, j: 0 });
+    expect(portal(a).departedCell).toEqual({ i: 1, j: 0 });
+    expect(portal(a).blend.slots.find(slot => slot.i === 1 && slot.j === 0).weight).toBeGreaterThan(0.99);
   });
 
   it('does not keep the garden loaded in a different cell beside a curved boundary', () => {
@@ -69,22 +77,30 @@ describe('departure lifecycle', () => {
     plan(a, portal(a, 0).blend);
     const onWestSeam = { ...b, u: -0.999 };
     plan(onWestSeam, portal(onWestSeam, 50).blend);
-    const farWest = { ...onWestSeam, u: -0.94 };
+    const farWest = { ...onWestSeam, u: -0.89 };
     const { blend } = portal(farWest, 350);
     expect(blend.slots.filter(slot => slot.visible)).toEqual([{ i: 1, j: 0, visible: true, weight: 1 }]);
     expect(plan(farWest, blend)).toEqual([orbit.id]);
   });
 
-  it('fades over a longer distance in larger receiving plots, up to a 24 m cap', () => {
+  it('caps large worlds at 30 m independent of the receiving plot size', () => {
     const sample = (receiving, distance) => {
-      const portal = createPortalTransition(i => i === 0 ? 13 : receiving);
+      const portal = createPortalTransition(i => i === 0 ? orbit.plot : receiving);
       portal(a);
       return oldWeight(portal({ ...b, u: -1 + distance / receiving }));
     };
-    expect(sample(8, 3)).toBe(0);
-    expect(sample(300, 3)).toBeGreaterThan(0.8);
-    expect(sample(3000, 12)).toBeCloseTo(0.5);
-    expect(sample(3000, 24.01)).toBe(0);
+    expect(sample(20, 15)).toBeCloseTo(0.5);
+    expect(sample(300, 15)).toBeCloseTo(0.5);
+    expect(sample(300, 29.99)).toBeGreaterThan(0);
+    expect(sample(300, 30.01)).toBe(0);
+  });
+
+  it('uses authored diameter in metres for a rotated rectangular plot', () => {
+    const rectangle = createBoundaryPlot({ shape: {
+      type: 'rect', center: [0, 0], width: 12, depth: 16, rotation: 0.3,
+    }, plot: { center: [0, 0], yaw: -0.3 } }, { unitsPerMeter: 2 });
+    const portal = createPortalTransition(i => i === 0 ? rectangle : 100);
+    expect(oldWeight(portal({ ...b, u: -0.96 }))).toBeCloseTo(0.5); // 4 m from a 10 m diameter
   });
 
   it('keeps a nearby diagonal departure fading when the arrival slots point the other way', () => {
@@ -98,7 +114,7 @@ describe('departure lifecycle', () => {
   it('does not rebuild a departed scene on approach before entering its distance range', () => {
     const portal = createPortalTransition(plotAt);
     const plan = createStreamingPlan(atlas);
-    for (const position of [a, { ...b, u: -0.9 }, { ...b, u: -0.95 }]) {
+    for (const position of [a, { ...b, u: -0.8 }, { ...b, u: -0.89 }]) {
       const { blend, departingOutsideRange } = portal(position);
       const ids = plan(position, blend, undefined, departingOutsideRange);
       if (departingOutsideRange) expect(ids).toEqual([orbit.id]);
@@ -113,10 +129,10 @@ describe('first-raster reveal', () => {
       layerOpacity(runtime, { presentable, dt, isCurrent, weight });
     expect(next(false, 10)).toBe(0);
     expect(next(true, 0.1)).toBe(0);
-    expect(next(true)).toBeCloseTo(0.5 * (0.75 - RENDER_WEIGHT_MIN) / (1 - RENDER_WEIGHT_MIN));
+    expect(next(true)).toBeCloseTo(0.5 * 0.75);
     runtime.mode = 'live';
     expect(next(true, 0.125, true)).toBe(1);
-    expect(next(true, 0.125, false, RENDER_WEIGHT_MIN)).toBe(0);
+    expect(next(true, 0.125, false, 0.001)).toBe(0.001);
     expect(next(false)).toBe(0);
     expect(next(true)).toBe(0);
   });
@@ -167,9 +183,10 @@ describe('shared atlas elevation', () => {
     expect(returned).toMatchObject({ i: start.i, j: start.j });
     expect(returned.u).toBeCloseTo(start.u);
     expect(returned.v).toBeCloseTo(start.v);
+    const portal = createPortalTransition(plotAt);
     for (const position of [start, across, returned]) {
-      const from = position === across ? start : undefined;
-      const slots = blendAt(position, plotAt, undefined, from, true).slots.filter(slot => slot.visible);
+      const slots = portal(position).blend.slots.filter(slot => (slot.i === 0 && slot.j === 0)
+        || (slot.i === dx / 0.5 && slot.j === dz / 0.5));
       expect(slots).toHaveLength(2);
       for (const slot of slots) {
         const meters = metersInCell(position, slot.i, slot.j, plotAt);

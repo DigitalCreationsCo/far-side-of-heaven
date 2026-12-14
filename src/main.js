@@ -11,7 +11,7 @@ import { createPerformanceMetrics } from './metrics.js';
 import { createPerformanceHud } from './performance-hud.js';
 import { cellCameraFrame, createPortalTransition, followGround, heightInScene, layerOpacity } from './transitions.js';
 import {
-  createQualityController, layerModeForCell, MAX_RENDER_LAYERS, QUALITY_TIERS,
+  createQualityController, QUALITY_TIERS,
   qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers,
   shouldRefreshImpostor, TARGET_FPS,
 } from './performance.js';
@@ -106,7 +106,7 @@ async function start() {
   resize();
 
   let previous = performance.now(), time = 0, cellKey = '', lastSavedAt = 0, frameCounter = 0;
-  let portal, renderSlots, visibleIds;
+  let portal, renderSlots, visibleIds, headingRendered;
   let groundMeters;
   const layerStates = new Map();  // per-cell impostor/live mode, refresh pose and coverage validity
   const frameInfo = { visible: [], fps: 0 };
@@ -129,14 +129,14 @@ async function start() {
 
     const nextPortal = portalTransition(position);
     const { blend, departedCell, departingOutsideRange } = nextPortal;
-    if (nextPortal !== portal) {
+    if (nextPortal !== portal || heading !== headingRendered) {
       if (tracePerformance && portal?.departedCell && !departedCell) {
         log('debug', `departure finished for cell ${portal.departedCell.i},${portal.departedCell.j}`);
       }
       portal = nextPortal;
-      const visibleSlots = blend.slots.filter(slot => slot.visible);
+      headingRendered = heading;
       // Rasterize only the current cell and one contributor; speculative residency can use a third.
-      renderSlots = selectRenderLayers(visibleSlots, position, { maxLayers: MAX_RENDER_LAYERS, departedCell });
+      renderSlots = selectRenderLayers(blend.slots, position, { heading });
       const rasterNeighbor = renderSlots.find(slot => slot.i !== position.i || slot.j !== position.j);
       const ids = plan(position, blend, rasterNeighbor, departingOutsideRange);
       const idsKept = [...new Set(ids)];
@@ -148,7 +148,7 @@ async function start() {
         host.request(idsKept);
         host.prefetch(prefetchIdsKept);
       }
-      const visible = visibleSlots
+      const visible = renderSlots
         .map(slot => ({ manifest: atlas.worldAt(slot.i, slot.j), weight: slot.weight }));
       visibleIds = [...new Set(visible.map(slot => slot.manifest.id))];
       if (visible.length !== 1 || frameInfo.visible.length !== 1
@@ -177,13 +177,7 @@ async function start() {
       const runtime = layerStates.get(keyLayer) ?? {};
       const isCurrent = cell.i === position.i && cell.j === position.j;
       const sameWorldAsCurrent = !isCurrent && manifest.id === manifestCurrent.id;
-      const desiredMode = layerModeForCell({
-        isCurrent,
-        sameWorldAsCurrent,
-        previousMode: runtime.mode,
-        weight: cell.weight,
-        quality,
-      });
+      const desiredMode = isCurrent ? 'live' : 'impostor';
       const modeChanged = runtime.mode !== desiredMode;
       runtime.mode = desiredMode;
       layerStates.set(keyLayer, runtime);
@@ -196,12 +190,8 @@ async function start() {
 
       const ordinal = drawsPerWorld.get(world) ?? 0;
       drawsPerWorld.set(world, ordinal + 1);
-      const renderScale = renderScaleForCell({
-        isCurrent, sameWorldAsCurrent, mode: desiredMode, weight: cell.weight, quality,
-      });
-      const coverageScale = coverageScaleForCell({
-        isCurrent, mode: desiredMode, weight: cell.weight, quality,
-      });
+      const renderScale = renderScaleForCell({ isCurrent, sameWorldAsCurrent, quality });
+      const coverageScale = coverageScaleForCell({ isCurrent, quality });
       const impostorPose = { x: meters.x, y: eyeGround + lift, z: meters.z, heading, pitch };
       let texture = null, updated = false, drawMs;
 
@@ -211,15 +201,8 @@ async function start() {
         const coverageInterval = Math.max(1, quality.coverageInterval ?? 1);
         const coveragePhase = Math.abs(cell.i * 31 + cell.j * 17 + ordinal) % coverageInterval;
         const maskMissing = captureAllLayers && (!runtime.coveragePose || !host.coverageMask(world, ordinal));
-        let shouldDraw;
-        if (desiredMode === 'live') {
-          const liveInterval = Math.max(1, (isCurrent ? quality.currentLiveInterval : quality.neighborLiveInterval) ?? 1);
-          const livePhase = Math.abs(cell.i * 13 + cell.j * 7 + ordinal) % liveInterval;
-          shouldDraw = rasterChanged || maskMissing || frameCounter % liveInterval === livePhase;
-        } else {
-          shouldDraw = rasterChanged || maskMissing
-            || shouldRefreshImpostor(runtime, impostorPose, now, quality, cell.weight);
-        }
+        const shouldDraw = isCurrent || rasterChanged || maskMissing
+          || shouldRefreshImpostor(runtime, impostorPose, now, quality, cell.weight);
         // Cadence can stagger animation-only updates, but never reuse a mask from another view.
         const captureCoverage = shouldDraw && captureAllLayers && (rasterChanged || maskMissing
           || runtime.coverageScale !== coverageScale || frameCounter % coverageInterval === coveragePhase
@@ -274,7 +257,7 @@ async function start() {
     host.releaseRenderer();
     const compositorStarted = performance.now();
     const currentCell = { i: position.i, j: position.j };
-    compositor.draw(slots, currentCell, departedCell ?? currentCell);
+    compositor.draw(slots, currentCell);
     performanceMetrics.recordCompositor(performance.now() - compositorStarted);
 
     // Frames spent waiting for the first world are not evidence that the device can recover to a

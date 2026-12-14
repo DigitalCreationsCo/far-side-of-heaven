@@ -92,23 +92,19 @@ with the square atlas cells and produce less empty clipped space at corners.
 
 ## Edge distances and fades
 
-Movement distances are metres measured from the plot centre along the plot axes to the rectangle/circle
-edge. They may differ by direction. Each edge independently uses its innermost 20% as the transition
-band:
+Movement distances are measured in metres from the plot centre along the plot axes to the
+rectangle/circle edge. They may differ by direction. Discovery is separate from crossing:
 
 ```text
-inside 80%  → current world fully opaque
-innermost 20% → neighbour fade/portal activates
-edge        → crossing into the adjacent atlas cell
+range = min(30 m, 0.8 × neighbouring footprint diameter)
+weight = smoothstep(0, range, range - distance to neighbouring footprint)
 ```
 
-Grid seams determine which neighbours can arrive; a circular silhouette at the west edge does not
-open north or south portals. A neighbour's fade also falls off with the shortest distance to its
-own footprint, over 20% of its smaller half-span (at most 12 m). For a departure, the host
-instead uses 20% of the geometric mean of both plots' smaller half-spans, capped at 24 m.
-Distance is still measured from the departing footprint, so standing still holds the same
-opacity. Once the old layer is out of range, the host releases it unless
-another cell still needs the same world instance.
+Diameter is the circle's full diameter or the rectangle's diagonal, in metres. Approach and
+retreat use the same fade; neither the current plot's size nor standing still changes it. For a
+diagonal neighbour, distance to the relevant grid corner also bounds the fade so mismatched plots
+don't expose remote corners. Once the old layer is out of range, the host releases it unless another
+cell still needs the same world instance.
 
 Movement resolves the first seam hit by the step. Where two grid edges overlap, distance along
 the seam carries through in metres. Outside that overlap, the seam blocks the crossing and the
@@ -132,11 +128,10 @@ This keeps a connected network of open seams and places an open world beside eac
 Crossings still require overlapping edge spans. A filter containing only walled worlds has no
 guaranteed route; visual clipping alone does not make a world walled.
 
-Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
-long before the fade starts, and may represent it as an impostor during the early part of the fade.
-Each cell combines its spatial fade with a 250 ms reveal starting at its first presentable raster.
-An impostor-to-live promotion keeps the same reveal progress. At a corner, a departing cell retains
-the second raster slot until it fades, even if a different neighbour has a higher spatial weight.
+The host may fetch or construct a neighbouring world before the fade starts. The neighbour is an
+impostor until occupied, and starts a 250 ms reveal from its first presentable raster. Crossing
+promotes the new world to live without restarting its reveal and demotes the old one to an impostor.
+Where several neighbours are in range, the raster budget favours one in the player's viewing direction.
 
 ## Compositing semantics
 
@@ -146,7 +141,7 @@ Material geometry is portal-accurate by default:
    world the player occupies. Nearer geometry can cover more distant ships in the occupied world.
 2. Neighbour geometry is clipped by that neighbour's own boundary shape unless the adapter explicitly
    declares unclipped exterior material with `coverageClip: false`.
-3. The occupied cell and active departure are priority tie-breakers at equal depth. A material's
+3. The occupied cell wins equal-depth ties immediately after crossing. A material's
    opacity still follows the cell's fade, so a partially faded wall only partially occludes.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
    from material coverage so they can crossfade globally instead of behaving like walls.

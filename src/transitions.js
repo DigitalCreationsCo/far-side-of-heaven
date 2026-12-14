@@ -1,65 +1,56 @@
-import { blendAt, EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
-import { distanceToPlot, edgesOf, EDGE_FADE_FRACTION } from './boundaries.js';
-import { RENDER_WEIGHT_MIN } from './performance.js';
+import { EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
+import { distancesToCellSeams, distanceToPlot, edgesOf } from './boundaries.js';
 
 const REVEAL_SECONDS = 0.25;
-const MAX_NEIGHBOR_FADE_METERS = 12;
-const MAX_DEPARTURE_FADE_METERS = 24;
+const MAX_NEIGHBOR_RANGE_METERS = 30;
+const NEIGHBOR_DIAMETER_FRACTION = 0.8;
 const EYE_FOLLOW_RATE = 9;
 
 const sameCell = (a, b) => a?.i === b.i && a?.j === b.j;
 
-/** A return to the departing cell cancels the handoff and keeps its depth tie priority. */
-export function departureAfterMove(previous, position, departing) {
-  if (!previous || sameCell(previous, position)) return departing;
-  if (sameCell(departing, position)) return null;
-  return { i: previous.i, j: previous.j };
-}
-
-function smallerHalfSpan(plot) {
+function diameterMeters(plot) {
+  const { shape, frame } = plot;
+  if (shape) {
+    return (shape.type === 'circle' ? shape.radius * 2 : Math.hypot(shape.width, shape.depth)) / frame.unitsPerMeter;
+  }
   const { east, west, north, south } = edgesOf(plot);
-  return Math.min(east + west, north + south) / 2;
+  return Math.hypot(east + west, north + south);
 }
 
-function neighborFade(position, cell, plotAt, width) {
+function neighborWeight(position, cell, plotAt, distanceToCorner) {
   const plot = plotAt(cell.i, cell.j);
+  const range = Math.min(MAX_NEIGHBOR_RANGE_METERS, NEIGHBOR_DIAMETER_FRACTION * diameterMeters(plot));
   const { x, z } = metersInCell(position, cell.i, cell.j, plotAt);
-  width ??= Math.min(MAX_NEIGHBOR_FADE_METERS, EDGE_FADE_FRACTION * smallerHalfSpan(plot));
-  return 1 - smoothstep(0, width, distanceToPlot(plot, x, z));
+  return smoothstep(0, range, range - Math.max(distanceToCorner, distanceToPlot(plot, x, z)));
 }
 
-/** Fade out from the old footprint in metres, with a range scaled to both plots. */
+/** Discovery and departure are the same distance fade, independent of the occupied plot. */
 export function createPortalTransition(plotAt) {
-  let previous, from, result;
+  let previous, from = null, result;
   return position => {
     const crossed = !sameCell(previous, position);
-    const moved = crossed || previous.u !== position.u || previous.v !== position.v;
-    if (!moved) return result;
-    if (crossed) from = departureAfterMove(previous, position, result?.departedCell);
+    if (!crossed && previous.u === position.u && previous.v === position.v) return result;
+    if (crossed && previous) from = { i: previous.i, j: previous.j };
 
-    const blend = blendAt(position, plotAt, undefined, null, true);
-    for (const slot of blend.slots) {
-      if (!slot.visible || sameCell(slot, position)) continue;
-      slot.weight = Math.min(slot.weight, neighborFade(position, slot, plotAt));
-      slot.visible = slot.weight > RENDER_WEIGHT_MIN;
+    const { i, j } = position;
+    const { x, z } = metersInCell(position, i, j, plotAt);
+    const seams = distancesToCellSeams(plotAt(i, j), x, z);
+    const slots = [{ i, j, weight: 1, visible: true }];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const cell = { i: i + di, j: j + dj };
+      // Unequal plots can project a diagonal footprint far from the corner that connects it.
+      const distanceToCorner = di && dj ? Math.hypot(seams[di < 0 ? 'west' : 'east'], seams[dj < 0 ? 'north' : 'south']) : 0;
+      const weight = neighborWeight(position, cell, plotAt, distanceToCorner);
+      if (weight > 0) slots.push({ ...cell, weight, visible: true });
     }
-    let departedCell = null;
-    let departingOutsideRange = null;
-    if (from) {
-      const spanFrom = smallerHalfSpan(plotAt(from.i, from.j));
-      const spanCurrent = smallerHalfSpan(plotAt(position.i, position.j));
-      // The geometric mean keeps a large destination from dominating a small source.
-      const width = Math.min(MAX_DEPARTURE_FADE_METERS, EDGE_FADE_FRACTION * Math.sqrt(spanFrom * spanCurrent));
-      const weight = neighborFade(position, from, plotAt, width);
-      const visible = weight > RENDER_WEIGHT_MIN;
-      const slot = blend.slots.find(slot => sameCell(slot, from));
-      if (slot) Object.assign(slot, { weight, visible });
-      else if (visible) blend.slots.push({ ...from, weight, visible });
-      if (visible) departedCell = from;
-      else departingOutsideRange = from;
-    }
+    const departing = from && slots.some(slot => sameCell(slot, from));
     previous = { ...position };
-    result = { blend, departedCell, departingOutsideRange };
+    result = {
+      blend: { slots },
+      departedCell: departing ? from : null,
+      departingOutsideRange: departing ? null : from,
+    };
     return result;
   };
 }
@@ -71,7 +62,7 @@ export function layerOpacity(runtime, { presentable, isCurrent, weight, dt }) {
     return 0;
   }
   runtime.revealAge = runtime.revealAge === undefined ? 0 : Math.min(REVEAL_SECONDS, runtime.revealAge + dt);
-  const spatial = isCurrent ? 1 : Math.max(0, (weight - RENDER_WEIGHT_MIN) / (1 - RENDER_WEIGHT_MIN));
+  const spatial = isCurrent ? 1 : weight;
   return spatial * smoothstep(0, REVEAL_SECONDS, runtime.revealAge);
 }
 

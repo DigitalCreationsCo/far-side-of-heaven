@@ -77,12 +77,11 @@ const opacityOf = slot => slot?.opacity ?? slot?.weight ?? 0;
 
 /**
  * Returns the bottom-to-top tie order for equal-depth pixels: diagonals, cardinal neighbours,
- * occupied cell, then any active departure. Weights break ties within a role.
+ * then the occupied cell. Weights break ties within a role.
  */
-export function orderSlotsForCompositing(slots, currentCell, topCell = currentCell) {
+export function orderSlotsForCompositing(slots, currentCell) {
   const role = slot => {
-    if (sameCell(slot, topCell)) return 2;
-    if (sameCell(slot, currentCell)) return 1.5;
+    if (sameCell(slot, currentCell)) return 2;
     if (currentCell && slot.i !== currentCell.i && slot.j !== currentCell.j) return 0;
     return 1;
   };
@@ -150,16 +149,15 @@ export function createCompositor(renderer) {
   /**
    * @param slots entries of { texture | null, preview, reveal, weight, coverage } from blend slots
    * @param currentCell { i, j } of the player's cell; only this cell may fill exterior gaps
-   * @param topCell { i, j } of the cell that wins equal-depth ties during departure
    */
-  function draw(slots, currentCell, topCell = currentCell) {
+  function draw(slots, currentCell) {
     const visible = slots.filter(slot => opacityOf(slot) > 0);
     if (visible.length === 1 && opacityOf(visible[0]) === 1 && sameCell(visible[0], currentCell)) {
       const slot = visible[0];
       if (slot?.texture && slot.reveal === 1) return blit(slot.texture, null);
       if (slot?.preview && !slot.texture) return blit(slot.preview, null);
     }
-    const ordered = orderSlotsForCompositing(visible, currentCell, topCell).slice(0, 4);
+    const ordered = orderSlotsForCompositing(visible, currentCell).slice(0, 4);
     quad.material = material;
     for (let k = 0; k < 4; k++) {
       const slot = ordered[k];

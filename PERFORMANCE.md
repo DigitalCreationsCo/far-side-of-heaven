@@ -11,7 +11,7 @@ and each phase needs a different treatment.
 |---|---|---|
 | **Fetch** | Network/byte cache memory | Fetch declared bytes in a worker in the outer positional ring. |
 | **Build** | CPU construction, shader compile, texture upload | Instantiate one world at a time in the inner positional ring; time-slice with `breathe()` and warm up gradually. |
-| **Rasterize** | GPU draw calls, vertices, fragments, post-processing | Rasterize at most two cell layers: current plus strongest visible neighbour. Use low-resolution/view-dependent impostors below the live threshold. |
+| **Rasterize** | GPU draw calls, vertices, fragments, post-processing | Rasterize at most two cell layers: the live current cell and one view-dependent neighbour impostor. |
 | **Reside** | geometries, textures, render targets, JS heap | Keep at most three worlds resident and dispose a world after it is no longer visible or being approached. |
 
 ## Positional lifecycle
@@ -19,19 +19,17 @@ and each phase needs a different treatment.
 Distances are measured against the authoritative boundary edges in `world.js`; they are not fixed
 screen-space or cell-size constants.
 
-1. **Outer asset ring** — up to 180 m or 95% of the centre-to-edge distance, whichever is smaller,
-   but never less than the visual fade band. The host fetches paths listed in `export const preload`
+1. **Outer asset ring** — up to 180 m or 95% of the centre-to-edge distance, whichever is smaller.
+   The host fetches paths listed in `export const preload`
    through `src/asset-worker.js`. The worker retains compressed bytes in a bounded 64 MB LRU cache.
    No scene is constructed in this ring.
-2. **Scene-build ring** — up to 120 m or 80% of the centre-to-edge distance, whichever is smaller,
-   but never less than the visual fade band. The host queues real world construction here. At sprint
-   speed, 120 m is roughly ten seconds of lead time.
-3. **Visible/fade ring** — the innermost 20% of each edge distance. At most two worlds are rasterized,
-   even if three are resident or four cells mathematically contribute at a corner.
-4. **Exit** — the departing cell fades with distance to its own footprint, over a range
-   scaled to both plot sizes and capped at 24 m. Beyond that range, the host disposes the world if
-   no other nearby cell needs it. Adapter `dispose()` implementations must release geometries,
-   materials, textures, and private render targets they own.
+2. **Scene-build ring** — speculative construction starts up to 120 m or 80% of the centre-to-edge
+   distance away, whichever is smaller. A selected neighbour in visual range is requested even
+   if it's outside this ring or the player is stationary.
+3. **Visible/fade ring** — 80% of the neighbour's footprint diameter, capped at 30 m. A neighbour
+   begins fading in as soon as its first usable impostor is ready and fades out over the same
+   distance. After departure, the host disposes the world once out of range if no other nearby cell
+   needs it. Adapter `dispose()` implementations must release the resources they own.
 
 The prefetch and build rings are direction-aware. Standing still does not keep every behind-the-player
 world alive outside its distance fade; visible worlds remain resident until their fade is complete.
@@ -41,40 +39,26 @@ world alive outside its distance fade; visible worlds remain resident until thei
 Each frame chooses at most two cell ordinals:
 
 1. the current cell, always;
-2. the departing cell while it fades, otherwise the strongest non-negligible neighbour.
+2. the strongest neighbour in range, preferring those ahead of the player.
 
 Repeated uses of the same world in different cells are **not** collapsed visually: they are different
 poses of one shared instance and may both be required at a diagonal corner. They share geometry/textures
-but use separate output ordinals. Only the current pose is live; repeated non-current poses are always
-impostors because vegetation uniforms, reflections, shadow state, and post-processing pipelines are
-stateful adapter resources rather than pure functions of the camera. This bounds the otherwise severe
-thrashing cost when two poses alternate within one frame. Because those ordinals share the same pipeline,
-they also use the current world's colour scale rather than resizing that pipeline back and forth.
-
-A non-current layer has two representations:
-
-- **impostor** — a low-resolution, view-dependent cached raster. It refreshes after camera
-  translation/rotation or staleness, with cadence scaled by visual contribution: a neighbour close to
-  the live threshold refreshes roughly twice as eagerly as a distant sliver. Because the host already
-  composites worlds as screen-space images,
-  this is more faithful than a two-triangle billboard placed inside the source scene: it preserves the
-  same portal clipping, sky crossfade, and coverage semantics without paying a full scene render.
-- **live** — rasterized at a quantized resolution that rises as the weight approaches the crossing.
-
-The exact thresholds change with quality tier. In the high tier a neighbour becomes live at weight
-0.14; in critical mode at weight 0.36.
+but use separate output ordinals. Only the current pose is live. Neighbours use cached,
+view-dependent impostors that refresh on camera motion or staleness, more often near the seam.
+When two ordinals share one adapter, the impostor uses the current world's colour scale to avoid
+resizing the shared post-processing pipeline back and forth.
 
 ## Adaptive quality tiers
 
 The runtime measures the rolling average frame time over up to 90 frames. It degrades quickly when the
 average exceeds the 22.7 ms budget and recovers slowly to avoid oscillation and render-target churn.
 
-| Tier | Pixel scale | MSAA | Live cadence current/neighbour | Coverage cadence | Coverage detail filter |
+| Tier | Pixel scale | MSAA | Live cadence | Coverage cadence | Coverage detail filter |
 |---|---:|---:|---:|---:|---:|
-| high | 1.00 | 4x | every frame / every frame | every frame | full |
-| balanced | 0.85 | 2x | every frame / every frame | every 2 frames | omit occluders under 0.2 m |
-| low | 0.70 | off | every frame / every 2 frames | every 3 frames | omit occluders under 0.35 m |
-| critical | 0.55 | off | every frame / every 2 frames | every 4 frames | omit occluders under 0.75 m |
+| high | 1.00 | 4x | every frame | every frame | full |
+| balanced | 0.85 | 2x | every frame | every 2 frames | omit occluders under 0.2 m |
+| low | 0.70 | off | every frame | every 3 frames | omit occluders under 0.35 m |
+| critical | 0.55 | off | every frame | every 4 frames | omit occluders under 0.75 m |
 
 Instanced meshes use a 1.5x radius multiplier for the detail filter because a small instanced primitive
 often represents many small plants or ornaments that are unimportant as portal occluders. This filter is
