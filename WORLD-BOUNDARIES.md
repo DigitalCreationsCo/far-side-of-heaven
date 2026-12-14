@@ -104,9 +104,10 @@ edge        → crossing into the adjacent atlas cell
 
 Grid seams determine which neighbours can arrive; a circular silhouette at the west edge does not
 open north or south portals. A neighbour's fade also falls off with the shortest distance to its
-own footprint, over 20% of its smaller half-span (at most 12 m). A departure uses only this
-distance fade, independent of the receiving world's size or time spent at the seam. Standing
-still holds the same opacity. Once the old layer is out of range, the host releases it unless
+own footprint, over 20% of its smaller half-span (at most 12 m). For a departure, the host
+instead uses 20% of the geometric mean of both plots' smaller half-spans, capped at 24 m.
+Distance is still measured from the departing footprint, so standing still holds the same
+opacity. Once the old layer is out of range, the host releases it unless
 another cell still needs the same world instance.
 
 Movement resolves the first seam hit by the step. Where two grid edges overlap, distance along

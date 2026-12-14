@@ -18,7 +18,7 @@ it('preserves the topmost cell through a crossing, stationary rotation, and imme
 
 describe('departure lifecycle', () => {
   const a = { i: 0, j: 0, u: 0.99, v: 0 };
-  const b = { i: 1, j: 0, u: -1 + 7 / 300, v: 0 };
+  const b = { i: 1, j: 0, u: -1 + 15 / 300, v: 0 };
   const garden = { id: 'seijaku', plot: 13 };
   const orbit = { id: 'lanternfall', plot: createBoundaryPlot({
     shape: { type: 'circle', center: [0, 0], radius: 300 },
@@ -36,16 +36,17 @@ describe('departure lifecycle', () => {
     expect(crossing.departedCell).toEqual({ i: 0, j: 0 });
     expect(plan(near, crossing.blend)).toContain(garden.id);
     expect(portal(near, 1400)).toBe(crossing);
-    const middle = { ...b, u: -1 + 1.3 / 300 };
+    const middle = { ...b, u: -1 + 6 / 300 };
     const midway = portal(middle, 1450);
-    expect(oldWeight(midway)).toBeGreaterThan(0);
+    expect(oldWeight(midway)).toBeGreaterThan(0.5);
     expect(oldWeight(midway)).toBeLessThan(oldWeight(crossing));
+    expect(plan(middle, midway.blend)).toContain(garden.id);
     const stopped = portal(b, 1300);
     expect(stopped.departedCell).toBeNull();
     expect(oldWeight(stopped)).toBe(0);
     expect(plan(b, stopped.blend, undefined, stopped.departingOutsideRange)).toEqual([orbit.id]);
     expect(portal(b, 1400)).toBe(stopped);
-    const away = { ...b, u: -0.95 };
+    const away = { ...b, u: -0.94 };
     expect(oldWeight(portal(away, 1500))).toBe(0);
     expect(oldWeight(portal({ ...away, v: 0.01 }, 1600))).toBe(0);
     expect(oldWeight(portal(near, 1700))).toBeGreaterThan(0);
@@ -68,28 +69,30 @@ describe('departure lifecycle', () => {
     plan(a, portal(a, 0).blend);
     const onWestSeam = { ...b, u: -0.999 };
     plan(onWestSeam, portal(onWestSeam, 50).blend);
-    const farWest = { ...onWestSeam, u: -0.99 };
+    const farWest = { ...onWestSeam, u: -0.94 };
     const { blend } = portal(farWest, 350);
     expect(blend.slots.filter(slot => slot.visible)).toEqual([{ i: 1, j: 0, visible: true, weight: 1 }]);
     expect(plan(farWest, blend)).toEqual([orbit.id]);
   });
 
-  it('uses the same departure weight seven tenths of a metre past the old plot at any receiving size', () => {
-    const sample = receiving => {
+  it('fades over a longer distance in larger receiving plots, up to a 24 m cap', () => {
+    const sample = (receiving, distance) => {
       const portal = createPortalTransition(i => i === 0 ? 13 : receiving);
       portal(a);
-      return oldWeight(portal({ ...b, u: -1 + 0.7 / receiving }));
+      return oldWeight(portal({ ...b, u: -1 + distance / receiving }));
     };
-    expect(sample(8)).toBeCloseTo(sample(300));
-    expect(sample(8)).toBeGreaterThan(0);
+    expect(sample(8, 3)).toBe(0);
+    expect(sample(300, 3)).toBeGreaterThan(0.8);
+    expect(sample(3000, 12)).toBeCloseTo(0.5);
+    expect(sample(3000, 24.01)).toBe(0);
   });
 
   it('keeps a nearby diagonal departure fading when the arrival slots point the other way', () => {
-    const portal = createPortalTransition((i, j) => i === 0 && j === 0 ? 10 : 0.2);
+    const portal = createPortalTransition((i, j) => i === 0 && j === 0 ? 10 : 0.1);
     portal({ i: 0, j: 0, u: 0.99, v: 0.99 });
     const frame = portal({ i: 1, j: 1, u: 0.1, v: 0.1 });
     expect(frame.departedCell).toEqual({ i: 0, j: 0 });
-    expect(oldWeight(frame)).toBeGreaterThan(0.9);
+    expect(oldWeight(frame)).toBeGreaterThan(0.1);
   });
 
   it('does not rebuild a departed scene on approach before entering its distance range', () => {

@@ -4,6 +4,7 @@ import { RENDER_WEIGHT_MIN } from './performance.js';
 
 const REVEAL_SECONDS = 0.25;
 const MAX_NEIGHBOR_FADE_METERS = 12;
+const MAX_DEPARTURE_FADE_METERS = 24;
 const EYE_FOLLOW_RATE = 9;
 
 const sameCell = (a, b) => a?.i === b.i && a?.j === b.j;
@@ -15,16 +16,19 @@ export function departureAfterMove(previous, position, departing) {
   return { i: previous.i, j: previous.j };
 }
 
-function neighborFade(position, cell, plotAt) {
+function smallerHalfSpan(plot) {
+  const { east, west, north, south } = edgesOf(plot);
+  return Math.min(east + west, north + south) / 2;
+}
+
+function neighborFade(position, cell, plotAt, width) {
   const plot = plotAt(cell.i, cell.j);
-  const edges = edgesOf(plot), { x, z } = metersInCell(position, cell.i, cell.j, plotAt);
-  const width = Math.min(MAX_NEIGHBOR_FADE_METERS, EDGE_FADE_FRACTION * Math.min(
-    (edges.east + edges.west) / 2, (edges.north + edges.south) / 2,
-  ));
+  const { x, z } = metersInCell(position, cell.i, cell.j, plotAt);
+  width ??= Math.min(MAX_NEIGHBOR_FADE_METERS, EDGE_FADE_FRACTION * smallerHalfSpan(plot));
   return 1 - smoothstep(0, width, distanceToPlot(plot, x, z));
 }
 
-/** Fade out from the old footprint in metres, independent of the receiving plot or elapsed time. */
+/** Fade out from the old footprint in metres, with a range scaled to both plots. */
 export function createPortalTransition(plotAt) {
   let previous, from, result;
   return position => {
@@ -42,7 +46,11 @@ export function createPortalTransition(plotAt) {
     let departedCell = null;
     let departingOutsideRange = null;
     if (from) {
-      const weight = neighborFade(position, from, plotAt);
+      const spanFrom = smallerHalfSpan(plotAt(from.i, from.j));
+      const spanCurrent = smallerHalfSpan(plotAt(position.i, position.j));
+      // The geometric mean keeps a large destination from dominating a small source.
+      const width = Math.min(MAX_DEPARTURE_FADE_METERS, EDGE_FADE_FRACTION * Math.sqrt(spanFrom * spanCurrent));
+      const weight = neighborFade(position, from, plotAt, width);
       const visible = weight > RENDER_WEIGHT_MIN;
       const slot = blend.slots.find(slot => sameCell(slot, from));
       if (slot) Object.assign(slot, { weight, visible });

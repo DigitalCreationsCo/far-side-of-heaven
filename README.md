@@ -99,7 +99,8 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   Up to three worlds may be resident: current, the visible departure or strongest neighbour, and
   one directional preload. Scene readiness alone never makes a world visible.
 - **Portal compositing** (`src/compositor.js`). Nearer material geometry hides farther geometry even
-  across worlds. The departure fade and unload range follow distance from the departing world.
+  across worlds. Departure fade and unloading use distance from the old footprint, with a range
+  scaled to both plot sizes and capped at 24 m.
   Seijaku clips scenery at its walls and allows crossings only through the front gate.
   A neighbour fades in from its first valid raster, including when it first appears as an impostor.
   Only the occupied world fills gaps with exterior ground; the old exterior ground stops drawing
