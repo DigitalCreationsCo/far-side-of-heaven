@@ -1,5 +1,35 @@
 import { describe, it, expect, vi } from 'vitest';
+import { advance, metersInCell, toWorldFrame } from '../src/atlas.js';
+import { createBoundaryPlot, shapeContains } from '../src/boundaries.js';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
+import { boundary as seijakuBoundary } from '../worlds/seijaku/world.js';
+
+describe('Seijaku fence-aligned plot', () => {
+  const plot = createBoundaryPlot(seijakuBoundary, { unitsPerMeter: 1 });
+  const plotAt = (i, j) => i === 0 && j === 0 ? plot : 300;
+
+  it('includes the wall caps and gate roof, but not the decorative lawn beyond them', () => {
+    for (const [x, z] of [[-15.33, -27.33], [14.33, 31.33], [0.05, 31.99]]) {
+      expect(shapeContains(plot.shape, x, z)).toBe(true);
+    }
+    expect(shapeContains(plot.shape, 0, 32.01)).toBe(false);
+    expect(shapeContains(plot.shape, 14.35, 0)).toBe(false);
+  });
+
+  it.each([
+    ['west', -1, 0, -0.84], ['east', 1, 0, -0.84],
+    ['north', 0, -1, 0.85], ['south', 0, 1, 0.85],
+  ])('crosses just outside the %s fence, even off the plot centreline', (side, di, dj, tangent) => {
+    const position = { i: 0, j: 0, u: di || tangent, v: dj || tangent };
+    const world = { origin: plot.frame.center, yaw: plot.frame.yaw };
+    const before = toWorldFrame(world, metersInCell(position, 0, 0, plotAt), 0);
+    expect(shapeContains(plot.shape, before.x, before.z), side).toBe(true);
+    const crossed = advance(position, di * 0.05, dj * 0.05, plotAt);
+    expect(crossed).toMatchObject({ i: di, j: dj });
+    const after = toWorldFrame(world, metersInCell(crossed, 0, 0, plotAt), 0);
+    expect(shapeContains(plot.shape, after.x, after.z), side).toBe(false);
+  });
+});
 
 describe('fetchBoundaryMetadata', () => {
   it('imports world.js metadata and attaches validated plots before construction', async () => {

@@ -125,14 +125,18 @@ Material geometry is portal-accurate by default:
    neighbours never draw over current-world material geometry.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
    from material coverage so they can crossfade globally instead of behaving like walls.
-5. Outside-only material in the current and departing worlds is an exterior fallback, not sky. It is
-   shown behind all valid portal geometry. Outside-only material in an approaching neighbour is hidden.
+5. Outside-only material is an exterior fallback, not sky. Only the occupied cell can fill gaps
+   behind valid portal geometry with that material. At the crossing, the old exterior ground
+   disappears even if the old in-bound geometry and sky are still fading.
 
 This means a boundary must not include fake geometry inside its declared shape. If a city or forest
 visibly extends beyond its plot edge only because the boundary was measured incorrectly, fix the
 boundary. If large opaque scenery intentionally continues beyond the walkable plot — open ocean,
 storm water, canyon walls, or an orbital fleet — use `coverageClip: false` so it remains visible and
 continues to occlude skies instead of becoming a clipped silhouette.
+
+Seijaku's movement axes align with its axis-aligned courtyard. Its 29.68 m by 59.34 m footprint
+includes the wall caps and south gate eave, without extending the portal to the decorative lawn.
 
 ## Floor alignment
 

@@ -88,8 +88,8 @@ Run `npm run coverage` locally for coverage.
 - **Portal compositing** (`src/compositor.js`). Material geometry is clipped to the authored boundary;
   the current world wins while approaching, with a short topmost departure fade after a crossing.
   A neighbour fades in from its first valid raster, including when it first appears as an impostor.
-  The walked world's exterior ground stays visible behind valid portal geometry. Skies crossfade
-  globally without turning a small sky contribution into a full-strength flash.
+  Only the occupied world fills gaps with exterior ground; the old exterior ground stops drawing
+  at the crossing, while in-bound geometry and skies can still fade.
 - **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation,
   including manual lift, relative to a fixed local datum. Only the current plot drives ground
   following. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.

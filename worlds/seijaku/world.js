@@ -1,10 +1,11 @@
 // The original single-file page in upstream/index.html runs unmodified inside the host;
 // see src/page-world.js for how it is wired to the shared renderer and camera.
-// Wait for the page's own loader to finish, so the plot is centred on its opening shot.
-// Boundary walls in the upstream scene sit at approximately x [-15.2, 14.2], z [-27.2, 31.2].
+// Keep the opening position, but align movement with the axis-aligned courtyard instead of
+// inheriting the opening camera's angle. The portal fits the wall caps and south gate eave,
+// not the 1,200 m decorative ground plane.
 export const boundary = {
-  plot: { center: [1.8, 30.5], yaw: 0.11836305560551956 },
-  shape: { type: 'rect', center: [-0.5, 2], width: 29.4, depth: 58.4, rotation: 0 },
+  plot: { center: [1.8, 30.5], yaw: 0 },
+  shape: { type: 'rect', center: [-0.5, 2.33], width: 29.68, depth: 59.34, rotation: 0 },
 };
 
 export const create = ({ loadPage, quality }) => {

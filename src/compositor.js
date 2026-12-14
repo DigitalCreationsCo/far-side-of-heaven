@@ -43,7 +43,8 @@ const fragmentShader = /* glsl */`
     skyTotal = dot(skyWeights, vec4(1.0));
     vec3 color = (skySum + haze * max(0.0, 1.0 - skyTotal)) / max(1.0, skyTotal);
 
-    // Preserve the walked world's outside floor/scenery without letting it occlude a valid portal.
+    // Only the occupied cell can fill gaps with exterior scenery. At the seam that permission
+    // transfers immediately, even though the departing cell can still fade behind its own portal.
     vec4 exterior = (1.0 - empty - inside) * exteriorOpacity;
     color = mix(color, color0, exterior.x);
     color = mix(color, color1, exterior.y);
@@ -136,7 +137,8 @@ export function createCompositor(renderer) {
 
   /**
    * @param slots entries of { texture | null, preview, reveal, weight, coverage } from blend slots
-   * @param currentCell { i, j } of the player's cell; that world's geometry is always topmost
+   * @param currentCell { i, j } of the player's cell; only this cell may fill exterior gaps
+   * @param topCell { i, j } of the foreground cell during the departure fade
    */
   function draw(slots, currentCell, topCell = currentCell) {
     const visible = slots.filter(slot => opacityOf(slot) > 0);
@@ -156,8 +158,7 @@ export function createCompositor(renderer) {
       uniforms.reveal.value.setComponent(k, slot?.texture ? slot.reveal : 0);
       const opacity = opacityOf(slot);
       uniforms.opacity.value.setComponent(k, opacity);
-      uniforms.exteriorOpacity.value.setComponent(k,
-        sameCell(slot, currentCell) || sameCell(slot, topCell) ? opacity : 0);
+      uniforms.exteriorOpacity.value.setComponent(k, sameCell(slot, currentCell) ? opacity : 0);
     }
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);

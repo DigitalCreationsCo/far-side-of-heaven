@@ -74,7 +74,7 @@ describe('createCompositor drawing state', () => {
     compositor.dispose();
   });
 
-  it('keeps exterior pixels only for the current and departing cells, with effective opacity', () => {
+  it('drops departed exterior pixels at the crossing without cutting the portal fade', () => {
     const renderer = fakeRenderer();
     const compositor = createCompositor(renderer);
     compositor.draw([
@@ -84,7 +84,12 @@ describe('createCompositor drawing state', () => {
     ], { i: 1, j: 0 }, { i: 0, j: 0 });
     const uniforms = renderer.calls[0].material.uniforms;
     expect(uniforms.opacity.value.toArray()).toEqual([0.1, 1, 0.2, 0]);
-    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0.2, 0]);
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    compositor.draw([
+      { texture, reveal: 1, weight: 1, opacity: 1, i: 0, j: 0 },
+      { texture, reveal: 1, weight: 0.7, opacity: 0.2, i: 1, j: 0 },
+    ], { i: 0, j: 0 });
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
     compositor.dispose();
   });
 
