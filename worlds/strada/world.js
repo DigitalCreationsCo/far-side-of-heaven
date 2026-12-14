@@ -165,7 +165,7 @@ function makeMirrorTarget(width, height) {
   });
 }
 
-export async function create({ renderer, camera, breathe, disposeScene, quality: hostQuality, baseUrl }) {
+export async function create({ renderer, camera, breathe, disposeScene, quality: hostQuality, baseUrl, manifest }) {
   const quality = tierName(hostQuality);
   const debug = (message, detail) => console.debug('[strada]', message, detail ?? '');
   installAssetMap(baseUrl);
@@ -372,6 +372,10 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       roadPoint, groundPoint, heading, socketHeight: vergeGroundModule.socketHeight,
     }, station, lateral);
   }
+  // The south entrance is on the hillside, about 59 m above the lake (scene y=0).
+  // Anchor the atlas floor to that fixed walking surface rather than to water level.
+  const southEdge = manifest.plot.edges.south * manifest.plot.frame.unitsPerMeter;
+  const groundDatum = groundAt(SPAWN[0] + Math.sin(PLOT_YAW) * southEdge, SPAWN[1] + Math.cos(PLOT_YAW) * southEdge);
 
   let lightMark = -Infinity;
   function renderSun(plan) {
@@ -467,6 +471,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   // forth. Critical quality keeps them visually coherent but refreshes them on a coarse time cadence.
   return {
     groundAt,
+    groundDatum,
     coverageClip: false,
     coverageExclude: [sky],
     frame({ time, qualityTier }) {

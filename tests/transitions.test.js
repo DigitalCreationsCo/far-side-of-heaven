@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from 'vitest';
+import { advance, blendAt, metersInCell } from '../src/atlas.js';
+import { RENDER_WEIGHT_MIN } from '../src/performance.js';
+import { cellCameraFrame, departureAfterMove, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
+
+it('preserves the topmost cell through a crossing, stationary rotation, and immediate reversal', () => {
+  const a = { i: 0, j: 0, u: 0.99, v: 0 };
+  const b = { i: 1, j: 0, u: -0.99, v: 0 };
+  expect(departureAfterMove(null, a, null)).toBeNull();
+  const departing = departureAfterMove(a, b, null);
+  expect(departing).toEqual({ i: 0, j: 0 });
+  expect(departureAfterMove(b, { ...b, u: -0.97 }, departing)).toBe(departing);
+  expect(departureAfterMove(b, a, departing)).toBeNull();
+  expect(departureAfterMove(a, { i: 0, j: 1 }, null)).toEqual({ i: 0, j: 0 });
+});
+
+describe('first-raster reveal', () => {
+  it.each(['impostor', 'live'])('starts a preloaded %s at zero and finishes without restarting on promotion', mode => {
+    const runtime = { mode };
+    const next = (presentable, dt = 0.125, isCurrent = false, weight = 0.75) =>
+      layerOpacity(runtime, { presentable, dt, isCurrent, weight });
+    expect(next(false, 10)).toBe(0);
+    expect(next(true, 0.1)).toBe(0);
+    expect(next(true)).toBeCloseTo(0.5 * (0.75 - RENDER_WEIGHT_MIN) / (1 - RENDER_WEIGHT_MIN));
+    runtime.mode = 'live';
+    expect(next(true, 0.125, true)).toBe(1);
+    expect(next(true, 0.125, false, RENDER_WEIGHT_MIN)).toBe(0);
+    expect(next(false)).toBe(0);
+    expect(next(true)).toBe(0);
+  });
+});
+
+describe('shared atlas elevation', () => {
+  const garden = { id: 'garden', plot: { frame: { center: [12, 8], yaw: 0.2, unitsPerMeter: 2 } } };
+  const film = { id: 'film', unitsPerMeter: 4 };
+  const filmWorld = { adoption: { anchor: { x: 1, y: 350000, z: 3, heading: -1 } } };
+  const terraced = { origin: [-32, 6], yaw: 1 };
+  const terracedWorld = { instance: { groundDatum: 7, groundAt: vi.fn(() => 9) } };
+
+  it.each([0, 1, -1])('projects the same eye elevation into rotated and offset scenes with lift %s', lift => {
+    const meters = { x: 0, z: 0 };
+    const a = cellCameraFrame(garden, null, meters, 0);
+    const b = cellCameraFrame(film, filmWorld, meters, 0);
+    const c = cellCameraFrame(terraced, terracedWorld, meters, 0);
+    expect(a.pose).toMatchObject({ x: 12, z: 8, heading: 0.2 });
+    expect(b.pose).toMatchObject({ x: 1, z: 3, heading: -1 });
+    expect(c.pose).toMatchObject({ x: -32, z: 6, heading: 1 });
+    expect(heightInScene(a, 0, lift)).toBeCloseTo((1.7 + lift) * 2);
+    expect(heightInScene(b, 0, lift)).toBeCloseTo(350000 + lift * 4);
+    expect(heightInScene(c, 0, lift)).toBeCloseTo(7 + 1.7 + lift);
+  });
+
+  it('uses only the current walkable surface and smooths in metres, not in per-scene units', () => {
+    const meters = { x: 0, z: 0 };
+    const a = cellCameraFrame(terraced, terracedWorld, meters, 0);
+    const b = cellCameraFrame(garden, { instance: { groundDatum: NaN } }, meters, 0);
+    const currentGround = followGround(undefined, a, terracedWorld.instance, 0.05);
+    expect(currentGround).toBe(2);
+    expect(terracedWorld.instance.groundAt).toHaveBeenCalledWith(-32, 6);
+    expect(heightInScene(a, currentGround, 0) - a.datum).toBeCloseTo(3.7);
+    expect((heightInScene(b, currentGround, 0) - b.datum) / b.unitsPerMeter).toBeCloseTo(3.7);
+    expect(followGround(currentGround, b, { groundAt: () => NaN }, 0)).toBe(2);
+    expect(followGround(currentGround, b, null, 0.05)).toBeCloseTo(2 * Math.exp(-0.45));
+  });
+
+  it.each([
+    ['east', { i: 0, j: 0, u: 0.99, v: 0 }, 0.5, 0],
+    ['west', { i: 0, j: 0, u: -0.99, v: 0 }, -0.5, 0],
+    ['south', { i: 0, j: 0, u: 0, v: 0.99 }, 0, 0.5],
+    ['north', { i: 0, j: 0, u: 0, v: -0.99 }, 0, -0.5],
+  ])('holds vertical alignment across the %s seam and on immediate reversal', (_side, start, dx, dz) => {
+    const plotAt = (i, j) => i === 0 && j === 0 ? 10 : 45;
+    const across = advance(start, dx, dz, plotAt);
+    const returned = advance(across, -dx, -dz, plotAt);
+    expect(returned).toMatchObject({ i: start.i, j: start.j });
+    expect(returned.u).toBeCloseTo(start.u);
+    expect(returned.v).toBeCloseTo(start.v);
+    for (const position of [start, across, returned]) {
+      const from = position === across ? start : undefined;
+      const slots = blendAt(position, plotAt, undefined, from, true).slots.filter(slot => slot.visible);
+      expect(slots).toHaveLength(2);
+      for (const slot of slots) {
+        const meters = metersInCell(position, slot.i, slot.j, plotAt);
+        const camera = slot.i === 0 && slot.j === 0
+          ? cellCameraFrame(garden, null, meters, 0)
+          : cellCameraFrame(film, filmWorld, meters, 0);
+        expect((heightInScene(camera, 0, 2) - camera.datum) / camera.unitsPerMeter).toBeCloseTo(3.7);
+      }
+    }
+  });
+});

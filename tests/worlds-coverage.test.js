@@ -249,16 +249,22 @@ describe('coverage mask capture', () => {
     host.dispose();
   });
 
-  it('drops a partially captured mask when a coverage pass fails', async () => {
+  it('invalidates a partially captured mask without shifting a different cell into its ordinal', async () => {
     const scene = new THREE.Scene();
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
     const plot = createBoundaryPlot({ shape: { type: 'rect', center: [0, 0], width: 20, depth: 20 } }, { unitsPerMeter: 1 });
     const { host, renderer, world } = await hostWithScene({ scene, plot });
+    host.draw(world, pose, frame, 1);
+    const otherMask = host.coverageMask(world, 1);
+    expect(otherMask).toBeTruthy();
     renderer.throwOnCoverage = true;
-
     host.draw(world, pose, frame);
     expect(host.coverageMask(world)).toBeNull();
-    expect(world.coverageMasks).toHaveLength(0);
+    expect(host.coverageMask(world, 1)).toBe(otherMask);
+    renderer.throwOnCoverage = false;
+    host.draw(world, pose, frame);
+    expect(host.coverageMask(world)).toBeTruthy();
+    expect(host.coverageMask(world, 1)).toBe(otherMask);
     host.dispose();
   });
 

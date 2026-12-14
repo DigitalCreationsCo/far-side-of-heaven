@@ -16,18 +16,12 @@ const fragmentShader = /* glsl */`
   uniform sampler2D map0, map1, map2, map3;
   uniform sampler2D preview0, preview1, preview2, preview3;
   uniform sampler2D coverage0, coverage1, coverage2, coverage3;
-  uniform vec4 reveal, hasPreview, opacity;
+  uniform vec4 reveal, hasPreview, opacity, exteriorOpacity;
 
   vec3 sampleWorld(sampler2D live, sampler2D preview, float ready, float cached, vec3 mist) {
     if (ready >= 1.0) return texture2D(live, vUv).rgb;
     vec3 background = cached > 0.0 ? texture2D(preview, vUv).rgb : mist;
     return mix(background, texture2D(live, vUv).rgb, ready);
-  }
-  float insideGeometry(sampler2D coverage) {
-    return step(0.75, texture2D(coverage, vUv).a);
-  }
-  float emptyBackdrop(sampler2D coverage) {
-    return 1.0 - step(0.25, texture2D(coverage, vUv).a);
   }
   void main() {
     vec3 haze = vec3(0.65, 0.69, 0.74);
@@ -35,30 +29,39 @@ const fragmentShader = /* glsl */`
     vec3 color1 = sampleWorld(map1, preview1, reveal.y, hasPreview.y, haze);
     vec3 color2 = sampleWorld(map2, preview2, reveal.z, hasPreview.z, haze);
     vec3 color3 = sampleWorld(map3, preview3, reveal.w, hasPreview.w, haze);
-    float inside0 = insideGeometry(coverage0), inside1 = insideGeometry(coverage1);
-    float inside2 = insideGeometry(coverage2), inside3 = insideGeometry(coverage3);
-    float empty0 = emptyBackdrop(coverage0), empty1 = emptyBackdrop(coverage1);
-    float empty2 = emptyBackdrop(coverage2), empty3 = emptyBackdrop(coverage3);
+    vec4 mask = vec4(texture2D(coverage0, vUv).a, texture2D(coverage1, vUv).a,
+                     texture2D(coverage2, vUv).a, texture2D(coverage3, vUv).a);
+    vec4 inside = step(vec4(0.75), mask);
+    vec4 empty = 1.0 - step(vec4(0.25), mask);
 
     // Backdrops intentionally ignore layering. Their opacity-weighted average lets the next
     // world's sky fill the entire sky dome while geometry still appears only across its boundary.
     vec3 skySum = vec3(0.0);
     float skyTotal = 0.0;
-    skySum += color0 * empty0 * opacity.x; skyTotal += empty0 * opacity.x;
-    skySum += color1 * empty1 * opacity.y; skyTotal += empty1 * opacity.y;
-    skySum += color2 * empty2 * opacity.z; skyTotal += empty2 * opacity.z;
-    skySum += color3 * empty3 * opacity.w; skyTotal += empty3 * opacity.w;
-    vec3 color = skyTotal > 0.0001 ? skySum / skyTotal : haze;
+    vec4 skyWeights = empty * opacity;
+    skySum = color0 * skyWeights.x + color1 * skyWeights.y + color2 * skyWeights.z + color3 * skyWeights.w;
+    skyTotal = dot(skyWeights, vec4(1.0));
+    vec3 color = (skySum + haze * max(0.0, 1.0 - skyTotal)) / max(1.0, skyTotal);
+
+    // Preserve the walked world's outside floor/scenery without letting it occlude a valid portal.
+    vec4 exterior = (1.0 - empty - inside) * exteriorOpacity;
+    color = mix(color, color0, exterior.x);
+    color = mix(color, color1, exterior.y);
+    color = mix(color, color2, exterior.z);
+    color = mix(color, color3, exterior.w);
 
     // Slots are already sorted bottom-to-top. Because the current world is last and has opacity
     // one, its material geometry always wins; neighbours can never screen-blend over it.
-    color = mix(color, color0, inside0 * opacity.x);
-    color = mix(color, color1, inside1 * opacity.y);
-    color = mix(color, color2, inside2 * opacity.z);
-    color = mix(color, color3, inside3 * opacity.w);
+    color = mix(color, color0, inside.x * opacity.x);
+    color = mix(color, color1, inside.y * opacity.y);
+    color = mix(color, color2, inside.z * opacity.z);
+    color = mix(color, color3, inside.w * opacity.w);
     gl_FragColor = vec4(color, 1.0);
   }
 `;
+
+const sameCell = (a, b) => Boolean(a && b && a.i === b.i && a.j === b.j);
+const opacityOf = slot => slot?.opacity ?? slot?.weight ?? 0;
 
 /**
  * Returns visible slots in bottom-to-top compositing order. Diagonal cells are lowest, cardinal
@@ -66,8 +69,8 @@ const fragmentShader = /* glsl */`
  */
 export function orderSlotsForCompositing(slots, currentCell, topCell = currentCell) {
   const role = slot => {
-    if (topCell && slot.i === topCell.i && slot.j === topCell.j) return 2;
-    if (currentCell && slot.i === currentCell.i && slot.j === currentCell.j) return 1.5;
+    if (sameCell(slot, topCell)) return 2;
+    if (sameCell(slot, currentCell)) return 1.5;
     if (currentCell && slot.i !== currentCell.i && slot.j !== currentCell.j) return 0;
     return 1;
   };
@@ -98,6 +101,7 @@ export function createCompositor(renderer) {
     coverage2: { value: textureCoverageOpaque }, coverage3: { value: textureCoverageOpaque },
     hasPreview: { value: new THREE.Vector4() },
     reveal: { value: new THREE.Vector4() }, opacity: { value: new THREE.Vector4() },
+    exteriorOpacity: { value: new THREE.Vector4() },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -135,13 +139,13 @@ export function createCompositor(renderer) {
    * @param currentCell { i, j } of the player's cell; that world's geometry is always topmost
    */
   function draw(slots, currentCell, topCell = currentCell) {
-    const visible = slots.filter(slot => slot?.weight > 0);
-    if (visible.length === 1 && visible[0].weight === 1) {
+    const visible = slots.filter(slot => opacityOf(slot) > 0);
+    if (visible.length === 1 && opacityOf(visible[0]) === 1 && sameCell(visible[0], currentCell)) {
       const slot = visible[0];
       if (slot?.texture && slot.reveal === 1) return blit(slot.texture, null);
       if (slot?.preview && !slot.texture) return blit(slot.preview, null);
     }
-    const ordered = orderSlotsForCompositing(slots, currentCell, topCell).slice(0, 4);
+    const ordered = orderSlotsForCompositing(visible, currentCell, topCell).slice(0, 4);
     quad.material = material;
     for (let k = 0; k < 4; k++) {
       const slot = ordered[k];
@@ -150,7 +154,10 @@ export function createCompositor(renderer) {
       uniforms[`map${k}`].value = slot?.texture ?? textureEmpty;
       uniforms[`coverage${k}`].value = slot?.coverage ?? textureCoverageOpaque;
       uniforms.reveal.value.setComponent(k, slot?.texture ? slot.reveal : 0);
-      uniforms.opacity.value.setComponent(k, slot?.weight ?? 0);
+      const opacity = opacityOf(slot);
+      uniforms.opacity.value.setComponent(k, opacity);
+      uniforms.exteriorOpacity.value.setComponent(k,
+        sameCell(slot, currentCell) || sameCell(slot, topCell) ? opacity : 0);
     }
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);

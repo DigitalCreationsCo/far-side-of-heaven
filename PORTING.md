@@ -96,6 +96,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality 
 
   return {
     groundAt: (x, z) => 0,
+    groundDatum: 0,                 // fixed local floor that maps to atlas elevation zero
     frame: ({ time, dt, qualityTier }) => renderer.render(scene, camera),
     resize: (width, height) => {},
     coverageExclude: [],          // skies/backdrops omitted from material coverage
@@ -112,6 +113,8 @@ finish by rendering to `null`. `ctx.bakeGround(object, options)` can derive walk
 `groundAt` must return the surface a pedestrian should stand on, not merely raw physics terrain: if the
 source game permits driving or falling into water but the walking port has no collision/swimming model,
 clamp or reshape the height so the eye cannot pass underneath an opaque water or ground plane.
+Use `groundDatum` when the intended seam is not at scene `y = 0`; see
+[floor alignment](WORLD-BOUNDARIES.md#floor-alignment).
 `ctx.quality` is the construction-time tier (`high`, `balanced`, `low`, or `critical`);
 `frame.qualityTier` is the live tier name for inexpensive dynamic decisions.
 

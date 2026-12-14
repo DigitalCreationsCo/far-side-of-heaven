@@ -102,7 +102,7 @@ function directionalCandidates(atlas, position, depths, movement) {
  */
 export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WORLDS } = {}) {
   const movement = createDirectionalTracker(atlas);
-  return function plan(position, blend) {
+  return function plan(position, blend, rasterNeighbor) {
     const { i, j } = position;
     const current = atlas.worldAt(i, j);
     const movementSample = movement(position);
@@ -115,7 +115,8 @@ export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WO
     const visibleNeighbours = blend.slots
       .filter(slot => slot.visible && slot.weight > 0 && !(slot.i === i && slot.j === j))
       .sort((a, b) => b.weight - a.weight || a.i - b.i || a.j - b.j);
-    if (visibleNeighbours[0]) add(atlas.worldAt(visibleNeighbours[0].i, visibleNeighbours[0].j).id);
+    const priorityNeighbor = rasterNeighbor ?? visibleNeighbours[0];
+    if (priorityNeighbor) add(atlas.worldAt(priorityNeighbor.i, priorityNeighbor.j).id);
 
     for (const candidate of directionalCandidates(atlas, position, preloadDepths(current), movementSample)) {
       add(candidate.id);

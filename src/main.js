@@ -1,6 +1,6 @@
 // Colonies host: one renderer, one camera pose, one animation loop for every world.
 import * as THREE from '../vendor/three/three.module.js';
-import { createAtlas, blendAt, metersInCell, toWorldFrame, EYE_HEIGHT_METERS } from './atlas.js';
+import { createAtlas, blendAt, metersInCell } from './atlas.js';
 import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds.js';
 import { createCompositor } from './compositor.js';
 import { createAssetPrefetchPlan, createStreamingPlan } from './streaming.js';
@@ -8,6 +8,7 @@ import { createPlayer, readPlayerState, writePlayerState } from './player.js';
 import { createHud } from './hud.js';
 import { createPerformanceMetrics } from './metrics.js';
 import { createPerformanceHud } from './performance-hud.js';
+import { cellCameraFrame, departureAfterMove, followGround, heightInScene, layerOpacity } from './transitions.js';
 import {
   createQualityController, layerModeForCell, MAX_RENDER_LAYERS, QUALITY_TIERS,
   qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers,
@@ -15,7 +16,6 @@ import {
 } from './performance.js';
 
 const FOV_DEGREES = 60, PIXEL_RATIO_MAX = 1.5, PIXELS_MAX = 2.4e6, FRAME_SECONDS_MAX = 0.1;
-const EYE_FOLLOW_RATE = 9;        // how quickly the eye settles on a new ground height, per second
 const PLAYER_SAVE_INTERVAL_MS = 100;
 const log = (level, ...args) => console[level]('[colonies]', ...args);
 
@@ -71,7 +71,7 @@ async function start() {
       resize();
     },
   });
-  host = createWorldHost({ renderer, canvas, urlWorlds, manifests, snapshot: compositor.snapshot,
+  host = createWorldHost({ renderer, canvas, urlWorlds, manifests,
     onStatus: world => hud.showStatus(world), quality: () => qualityController.quality() });
   host.setMsaaSamples(qualityController.quality().msaaSamples);
   const performanceMetrics = createPerformanceMetrics();
@@ -89,6 +89,7 @@ async function start() {
     lift: number('lift', savedPlayer?.lift ?? 0),
   });
 
+  let resizeVersion = 0;
   function resize() {
     const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
     const pixelRatio = Math.min(devicePixelRatio, PIXEL_RATIO_MAX, Math.sqrt(PIXELS_MAX / (width * height)))
@@ -96,13 +97,14 @@ async function start() {
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     host.resize();
+    resizeVersion++;
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
 
   let previous = performance.now(), time = 0, cellKey = '', lastSavedAt = 0, frameCounter = 0;
-  let lastPosition, enteredFrom, blend, visibleIds;
-  const eyeHeights = new Map();   // smoothed eye height per visible cell, in that world's units
+  let lastPosition, enteredFrom, renderSlots, visibleIds;
+  let groundMeters;
   const layerStates = new Map();  // per-cell impostor/live mode, refresh pose and coverage validity
   const frameInfo = { visible: [], fps: 0 };
   const layerKey = (slot, id) => `${slot.i},${slot.j}:${id}`;
@@ -125,14 +127,19 @@ async function start() {
     // Looking around and animation don't change the residency plan or credits.
     if (!lastPosition || position.i !== lastPosition.i || position.j !== lastPosition.j
       || position.u !== lastPosition.u || position.v !== lastPosition.v) {
-      if (lastPosition && (position.i !== lastPosition.i || position.j !== lastPosition.j)) {
-        enteredFrom = { i: lastPosition.i, j: lastPosition.j };
-      }
+      enteredFrom = departureAfterMove(lastPosition, position, enteredFrom);
       lastPosition = { ...position };
       // Boundary plots carry their own per-edge 20% fade bands. Before a crossing the current
       // world remains opaque while the destination arrives; after it the departed world recedes.
-      blend = blendAt(position, plotAt, undefined, enteredFrom, true);
-      const ids = plan(position, blend);
+      const blend = blendAt(position, plotAt, undefined, enteredFrom, true);
+      const visibleSlots = blend.slots.filter(slot => slot.visible);
+      if (enteredFrom && !visibleSlots.some(slot => slot.i === enteredFrom.i && slot.j === enteredFrom.j)) {
+        enteredFrom = null;
+      }
+      // Rasterize only the current cell and one contributor; speculative residency can use a third.
+      renderSlots = selectRenderLayers(visibleSlots, position, { maxLayers: MAX_RENDER_LAYERS, departedCell: enteredFrom });
+      const rasterNeighbor = renderSlots.find(slot => slot.i !== position.i || slot.j !== position.j);
+      const ids = plan(position, blend, rasterNeighbor);
       const idsKept = [...new Set(ids)];
       const prefetchIdsKept = [...new Set([...idsKept, ...assetPrefetchPlan(position)])];
       const key = `${idsKept.join(',')}|${prefetchIdsKept.join(',')}`;
@@ -142,7 +149,7 @@ async function start() {
         host.request(idsKept);
         host.prefetch(prefetchIdsKept);
       }
-      const visible = blend.slots.filter(slot => slot.visible)
+      const visible = visibleSlots
         .map(slot => ({ manifest: atlas.worldAt(slot.i, slot.j), weight: slot.weight }));
       visibleIds = [...new Set(visible.map(slot => slot.manifest.id))];
       if (visible.length !== 1 || frameInfo.visible.length !== 1
@@ -154,15 +161,15 @@ async function start() {
     host.tick(dt, visibleIds);
 
     const quality = qualityController.quality();
-    const visibleSlots = blend.slots
-      .filter(slot => slot.visible)
-      .map(slot => ({ ...slot, id: atlas.worldAt(slot.i, slot.j).id }));
-    // The user's hard cap is two rasterized layers. Residency/preloading can involve one extra
-    // world, but only the current world and strongest visible contributor reach the GPU each frame.
-    const renderSlots = selectRenderLayers(visibleSlots, { i: position.i, j: position.j }, { maxLayers: MAX_RENDER_LAYERS });
-    const renderKeys = new Set(renderSlots.map(slot => layerKey(slot, slot.id)));
+    const renderKeys = new Set(renderSlots.map(slot => layerKey(slot, atlas.worldAt(slot.i, slot.j).id)));
     const captureAllLayers = renderSlots.length > 1;
     const drawsPerWorld = new Map();
+    const manifestCurrent = atlas.worldAt(position.i, position.j);
+    const worldCurrent = host.worlds.get(manifestCurrent.id);
+    const currentFrame = cellCameraFrame(manifestCurrent, worldCurrent,
+      metersInCell(position, position.i, position.j, plotAt), heading);
+    if (worldCurrent?.status === 'ready') groundMeters = followGround(groundMeters, currentFrame, worldCurrent.instance, dt);
+    const eyeGround = groundMeters ?? 0;
 
     const drawCell = cell => {
       const manifest = atlas.worldAt(cell.i, cell.j), world = host.worlds.get(manifest.id);
@@ -170,7 +177,7 @@ async function start() {
       const keyLayer = layerKey(cell, manifest.id);
       const runtime = layerStates.get(keyLayer) ?? {};
       const isCurrent = cell.i === position.i && cell.j === position.j;
-      const sameWorldAsCurrent = !isCurrent && manifest.id === atlas.worldAt(position.i, position.j).id;
+      const sameWorldAsCurrent = !isCurrent && manifest.id === manifestCurrent.id;
       const desiredMode = layerModeForCell({
         isCurrent,
         sameWorldAsCurrent,
@@ -184,19 +191,9 @@ async function start() {
       const ready = world?.status === 'ready';
       const displayMode = ready ? desiredMode : 'waiting';
 
-      const anchor = world?.adoption?.anchor, plotFrame = manifest.plot?.frame;
-      const unitsPerMeter = plotFrame?.unitsPerMeter ?? manifest.unitsPerMeter ?? 1;
-      const pose = anchor
-        ? toWorldFrame({
-          unitsPerMeter,
-          yaw: plotFrame?.yaw ?? anchor.heading,
-          origin: plotFrame?.center ?? [anchor.x, anchor.z],
-        }, meters, heading, lift, () => anchor.y - EYE_HEIGHT_METERS * unitsPerMeter)
-        : toWorldFrame(plotFrame ? { ...manifest, origin: plotFrame.center, yaw: plotFrame.yaw, unitsPerMeter } : manifest,
-          meters, heading, lift, world?.instance?.groundAt?.bind(world.instance));
-      const keySlot = `${cell.i},${cell.j}`, eyePrevious = eyeHeights.get(keySlot);
-      pose.y = eyePrevious === undefined ? pose.y : eyePrevious + (pose.y - eyePrevious) * (1 - Math.exp(-dt * EYE_FOLLOW_RATE));
-      eyeHeights.set(keySlot, pose.y);
+      const cameraFrame = isCurrent ? currentFrame : cellCameraFrame(manifest, world, meters, heading);
+      const y = heightInScene(cameraFrame, eyeGround, lift);
+      const pose = { ...cameraFrame.pose, y, pitch, fov: FOV_DEGREES };
 
       const ordinal = drawsPerWorld.get(world) ?? 0;
       drawsPerWorld.set(world, ordinal + 1);
@@ -206,41 +203,44 @@ async function start() {
       const coverageScale = coverageScaleForCell({
         isCurrent, mode: desiredMode, weight: cell.weight, quality,
       });
-      const impostorPose = { x: meters.x, y: lift, z: meters.z, heading, pitch };
+      const impostorPose = { x: meters.x, y: eyeGround + lift, z: meters.z, heading, pitch };
       let texture = null, updated = false, drawMs;
 
       if (ready) {
-        const missingOutput = !world.outputs[ordinal] || !world.drawn;
+        const rasterChanged = !world.outputs[ordinal] || !world.drawn || modeChanged
+          || runtime.ordinal !== ordinal || runtime.renderScale !== renderScale || runtime.resizeVersion !== resizeVersion;
         const coverageInterval = Math.max(1, quality.coverageInterval ?? 1);
         const coveragePhase = Math.abs(cell.i * 31 + cell.j * 17 + ordinal) % coverageInterval;
-        const maskMissing = captureAllLayers && !host.coverageMask(world, ordinal);
-        const coverageDue = captureAllLayers && (maskMissing || frameCounter % coverageInterval === coveragePhase);
+        const maskMissing = captureAllLayers && (!runtime.coveragePose || !host.coverageMask(world, ordinal));
         let shouldDraw;
         if (desiredMode === 'live') {
           const liveInterval = Math.max(1, (isCurrent ? quality.currentLiveInterval : quality.neighborLiveInterval) ?? 1);
           const livePhase = Math.abs(cell.i * 13 + cell.j * 7 + ordinal) % liveInterval;
-          shouldDraw = missingOutput || maskMissing || modeChanged || frameCounter % liveInterval === livePhase;
+          shouldDraw = rasterChanged || maskMissing || frameCounter % liveInterval === livePhase;
         } else {
-          const missingCoverage = captureAllLayers && !runtime.coverageCaptured;
-          shouldDraw = missingOutput || missingCoverage || modeChanged
+          shouldDraw = rasterChanged || maskMissing
             || shouldRefreshImpostor(runtime, impostorPose, now, quality, cell.weight);
         }
-        // Depth-only coverage is dominated by vertex/draw-call cost, so adaptive quality spaces it
-        // out. Coverage is captured only with the color frame it describes; a stale color frame and
-        // a fresh mask would disagree geometrically. Impostor refreshes always refresh both.
-        const captureCoverage = shouldDraw && (coverageDue || (captureAllLayers && desiredMode === 'impostor'));
+        // Cadence can stagger animation-only updates, but never reuse a mask from another view.
+        const captureCoverage = shouldDraw && captureAllLayers && (rasterChanged || maskMissing
+          || runtime.coverageScale !== coverageScale || frameCounter % coverageInterval === coveragePhase
+          || desiredMode === 'impostor' || Object.keys(pose).some(key => pose[key] !== runtime.coveragePose[key]));
         if (shouldDraw) {
           const drawStarted = performance.now();
-          texture = host.draw(world, { ...pose, pitch, fov: FOV_DEGREES }, {
+          texture = host.draw(world, pose, {
             time, dt, weight: cell.weight, qualityTier: quality.name, captureCoverage,
             renderScale, coverageScale, coverageRadiusMeters: quality.coverageRadiusMeters,
           }, ordinal);
           drawMs = performance.now() - drawStarted;
-          updated = true;
-          if (desiredMode === 'impostor') {
-            rememberImpostorRefresh(runtime, impostorPose, now);
-            runtime.coverageCaptured = captureAllLayers && Boolean(host.coverageMask(world, ordinal));
-          }
+          updated = Boolean(texture);
+          runtime.ordinal = ordinal;
+          runtime.renderScale = renderScale;
+          runtime.resizeVersion = resizeVersion;
+          if (captureCoverage) {
+            runtime.coveragePose = texture && host.coverageMask(world, ordinal) ? pose : null;
+            runtime.coverageScale = coverageScale;
+          } else if (!captureAllLayers) runtime.coveragePose = null;
+          if (updated && desiredMode === 'impostor') rememberImpostorRefresh(runtime, impostorPose, now);
           if (tracePerformance) {
             log('debug', `${desiredMode} update ${manifest.id} cell ${cell.i},${cell.j}`
               + ` scale=${renderScale} draw=${drawMs.toFixed(2)}ms`);
@@ -250,25 +250,27 @@ async function start() {
         }
       }
 
+      const coverage = texture && captureAllLayers && runtime.coveragePose ? host.coverageMask(world, ordinal) : null;
+      const opacity = layerOpacity(runtime, {
+        presentable: Boolean(texture && (isCurrent || coverage)), isCurrent, weight: cell.weight, dt,
+      });
+      if (tracePerformance && updated && runtime.revealAge === 0) {
+        log('debug', `first presentable ${displayMode} ${manifest.id} cell ${cell.i},${cell.j}`
+          + ` floor=${cameraFrame.datum} eye=${y.toFixed(3)} coverage=${Boolean(coverage)}`);
+      }
       performanceMetrics.recordLayer({
         id: manifest.id, cellKey: `${cell.i},${cell.j}`, mode: displayMode, weight: cell.weight,
         updated, drawMs, renderScale, coverageScale, coverageMs: world?.lastCoverageMsByOrdinal?.[ordinal] ?? 0,
       });
       return {
-        texture,
-        coverage: texture && captureAllLayers ? host.coverageMask(world, ordinal) : null,
-        preview: world?.preview?.texture, reveal: world?.reveal ?? 0, manifest, ordinal,
-        i: cell.i, j: cell.j, weight: cell.weight, mode: displayMode,
+        texture, coverage, reveal: 1, manifest, ordinal,
+        i: cell.i, j: cell.j, weight: cell.weight, opacity, mode: displayMode,
       };
     };
 
     const slots = renderSlots.map(drawCell);
     for (const keyLayer of layerStates.keys()) {
       if (!renderKeys.has(keyLayer)) layerStates.delete(keyLayer);
-    }
-    for (const keySlot of eyeHeights.keys()) {
-      const inBlend = blend.slots.some(slot => slot.visible && `${slot.i},${slot.j}` === keySlot);
-      if (!inBlend) eyeHeights.delete(keySlot);
     }
     host.releaseRenderer();
     const compositorStarted = performance.now();

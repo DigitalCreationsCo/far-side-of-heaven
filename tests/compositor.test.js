@@ -63,6 +63,31 @@ describe('createCompositor drawing state', () => {
   }
   const texture = { isTexture: true };
 
+  it('keeps a fully visible current raster intact while an incoming cell has no visible pixels', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    compositor.draw([
+      { texture, reveal: 1, weight: 1, opacity: 1, i: 0, j: 0 },
+      { texture, reveal: 1, weight: 0.8, opacity: 0, i: 1, j: 0 },
+    ], { i: 0, j: 0 });
+    expect(renderer.calls[0].material.uniforms.sourceMap).toBeTruthy();
+    compositor.dispose();
+  });
+
+  it('keeps exterior pixels only for the current and departing cells, with effective opacity', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    compositor.draw([
+      { texture, reveal: 1, weight: 0.7, opacity: 0.2, i: 0, j: 0 },
+      { texture, reveal: 1, weight: 1, opacity: 1, i: 1, j: 0 },
+      { texture, reveal: 1, weight: 0.4, opacity: 0.1, i: 1, j: 1 },
+    ], { i: 1, j: 0 }, { i: 0, j: 0 });
+    const uniforms = renderer.calls[0].material.uniforms;
+    expect(uniforms.opacity.value.toArray()).toEqual([0.1, 1, 0.2, 0]);
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0.2, 0]);
+    compositor.dispose();
+  });
+
   it('uses a direct copy for one fully revealed live world', () => {
     const renderer = fakeRenderer();
     const compositor = createCompositor(renderer);

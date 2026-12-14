@@ -83,14 +83,18 @@ Run `npm run coverage` locally for coverage.
   validation use those authored boundaries rather than fixed square guesses.
 - **Directional streaming** (`src/streaming.js`). Large declared assets are worker-fetched in an outer
   positional ring; world construction begins in an inner ring with enough lead time to hide loading.
-  Up to three worlds may be resident: current, strongest visible neighbour, and one directional
-  preload. Visible departing worlds are retained until their fade completes.
+  Up to three worlds may be resident: current, the visible departure or strongest neighbour, and
+  one directional preload. Scene readiness alone never makes a world visible.
 - **Portal compositing** (`src/compositor.js`). Material geometry is clipped to the authored boundary;
   the current world wins while approaching, with a short topmost departure fade after a crossing.
-  Skies/backdrops are excluded from material coverage and crossfade globally, producing portal-correct
-  geometry plus cinematic atmosphere transitions.
+  A neighbour fades in from its first valid raster, including when it first appears as an impostor.
+  The walked world's exterior ground stays visible behind valid portal geometry. Skies crossfade
+  globally without turning a small sky contribution into a full-strength flash.
+- **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation,
+  including manual lift, relative to a fixed local datum. Only the current plot drives ground
+  following. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
 - **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
-  rasterized per frame: the current cell plus the strongest visible contributor. Low-weight neighbours
+  rasterized per frame: the current cell plus the departing cell or strongest visible contributor. Low-weight neighbours
   use temporally refreshed low-resolution impostors. Resolution, MSAA, redraw cadence, coverage cadence,
   and coverage detail adapt to hold a 44 fps frame budget.
 - **Coverage masks** (`src/worlds.js`). Portal coverage uses paired outside/inside depth-only passes at

@@ -107,6 +107,9 @@ world it is 2 m. This is intentional: portal width is authored by the world's ac
 
 Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
 long before the fade starts, and may represent it as an impostor during the early part of the fade.
+Each cell combines its spatial fade with a 250 ms reveal starting at its first presentable raster.
+An impostor-to-live promotion keeps the same reveal progress. At a corner, a departing cell retains
+the second raster slot until it fades, even if a different neighbour has a higher spatial weight.
 
 ## Compositing semantics
 
@@ -118,15 +121,33 @@ Material geometry is portal-accurate by default:
    declares unclipped exterior material with `coverageClip: false`.
 3. Immediately after a crossing, the departing world may remain topmost only for its short departure
    fade; otherwise the entered world would pop in underneath a world that is supposed to be receding.
-   Outside that fade, neighbours never draw over current-world material geometry.
+   An immediate reversal into the still-topmost world does not flip the stack. Outside that fade,
+   neighbours never draw over current-world material geometry.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
    from material coverage so they can crossfade globally instead of behaving like walls.
+5. Outside-only material in the current and departing worlds is an exterior fallback, not sky. It is
+   shown behind all valid portal geometry. Outside-only material in an approaching neighbour is hidden.
 
 This means a boundary must not include fake geometry inside its declared shape. If a city or forest
 visibly extends beyond its plot edge only because the boundary was measured incorrectly, fix the
 boundary. If large opaque scenery intentionally continues beyond the walkable plot — open ocean,
 storm water, canyon walls, or an orbital fleet — use `coverageClip: false` so it remains visible and
 continues to occlude skies instead of becoming a clipped silhouette.
+
+## Floor alignment
+
+The host uses one camera elevation in metres for all visible cells. An adapter may return a finite
+`groundDatum` in local scene units to define which authored floor aligns with atlas elevation zero.
+The default is scene `y = 0` for ordinary adapters and the adopted opening eye height minus 1.7 m
+for camera-driven worlds. Choose a fixed datum at the intended seam, not the spawn camera or a moving
+player sample. `groundAt(x, z)` sets walking elevation only in the occupied cell; flying or walking
+uphill moves the shared eye, not the neighbouring world. Non-flat edges still need compatible
+authored floor profiles or ramps. A datum does not flatten geometry or add wall/prop collision.
+
+Strada uses its south entrance walking surface as the datum, not its lake plane roughly 59 m
+below. This aligns that entrance without moving its road, lake, or other edges during traversal.
+Canopy Passage's north/south trail is near scene zero; the east/west forest banks sit several
+metres higher at the edge centres and would need authored connectors for step-free side crossings.
 
 ## Coverage annotations
 

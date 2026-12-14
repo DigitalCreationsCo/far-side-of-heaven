@@ -40,7 +40,7 @@ world alive; visible worlds remain resident until their fade is complete.
 Each frame chooses at most two cell ordinals:
 
 1. the current cell, always;
-2. the strongest non-negligible neighbour or departing cell.
+2. the departing cell while it fades, otherwise the strongest non-negligible neighbour.
 
 Repeated uses of the same world in different cells are **not** collapsed visually: they are different
 poses of one shared instance and may both be required at a diagonal corner. They share geometry/textures
@@ -91,6 +91,8 @@ renders for every visible layer. The host reduces that cost by:
   current world;
 - spacing updates out according to the quality tier;
 - never refreshing coverage independently of the colour image it describes;
+- recapturing coverage when a raster changes camera pose, resolution or cell ordinal; cadence may reuse
+  coverage for stationary animation-only updates;
 - caching coverage-exclusion traversals across the paired outside/inside passes;
 - adaptively omitting small occluders at lower tiers;
 - supporting an optional adapter-supplied replacement `coverageScene` or additive `coverageProxies`

@@ -287,6 +287,8 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   function captureCoverage(world, ordinal, scale = 1, coverageRadiusMeters = 0) {
+    const previous = world.coverageMasks[ordinal];
+    if (previous) previous.userData.valid = false;
     if (!coverageEntries(world).length) return null;
     const target = coverageMaskOf(world, ordinal, scale);
     const targetPrevious = renderer.getRenderTarget(), autoClearPrevious = renderer.autoClear;
@@ -311,17 +313,15 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     } catch (error) {
       log('warn', `"${world.id}" coverage mask skipped:`, error);
       // A partially rasterized mask is worse than no mask: alpha zero reads as valid sky and can
-      // ghost neighbours through solid architecture. Remove it so the compositor uses its
-      // conservative opaque fallback and a later frame can retry the capture cleanly.
-      const index = world.coverageMasks.indexOf(target);
-      if (index >= 0) world.coverageMasks.splice(index, 1);
-      target.dispose();
+      // ghost neighbours through solid architecture. Keep the allocation invalid, rather than
+      // shifting a different cell's mask into this ordinal, so the next frame can retry.
       return null;
     } finally {
       renderer.autoClear = autoClearPrevious;
       renderer.setClearColor(colorPrevious, alphaPrevious);
       renderer.setRenderTarget(targetPrevious);
     }
+    target.userData.valid = true;
     return target.texture;
   }
 
@@ -714,7 +714,8 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   function coverageMask(world, ordinal = 0) {
-    return world.coverageMasks[ordinal]?.texture ?? null;
+    const target = world.coverageMasks[ordinal];
+    return target?.userData.valid ? target.texture : null;
   }
 
   /** Hands the renderer back to the host; call before the host draws to the canvas. */
@@ -729,7 +730,10 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     for (const world of worlds.values()) {
       world.drawn = false;
       for (const output of world.outputs) fitTargetScale(output, output.userData?.renderScale ?? 1);
-      for (const mask of world.coverageMasks) fitTargetScale(mask, mask.userData?.renderScale ?? 1);
+      for (const mask of world.coverageMasks) {
+        fitTargetScale(mask, mask.userData.renderScale);
+        mask.userData.valid = false;
+      }
       const width = world.outputs[0]?.width ?? Math.max(1, sizeBuffer.x);
       const height = world.outputs[0]?.height ?? Math.max(1, sizeBuffer.y);
       try {

@@ -106,14 +106,19 @@ function cellKey(cell) {
  * equal weight because they are the portals the player can actually cross next.
  */
 export function selectRenderLayers(slots, currentCell, {
-  maxLayers = MAX_RENDER_LAYERS, minWeight = RENDER_WEIGHT_MIN,
+  maxLayers = MAX_RENDER_LAYERS, minWeight = RENDER_WEIGHT_MIN, departedCell,
 } = {}) {
   const entries = slots.map((slot, index) => ({ slot, index })).filter(entry => entry.slot?.weight > 0);
   const keyCurrent = cellKey(currentCell);
   const current = entries.find(entry => cellKey(entry.slot) === keyCurrent);
+  const departedKey = departedCell ? cellKey(departedCell) : null;
   const candidates = entries
     .filter(entry => cellKey(entry.slot) !== keyCurrent && entry.slot.weight >= minWeight)
     .sort((a, b) => {
+      // At a corner, finish the floor/foreground handoff before giving the second raster to
+      // another portal. Otherwise the just-walked world can disappear at nearly full opacity.
+      const departure = Number(cellKey(b.slot) === departedKey) - Number(cellKey(a.slot) === departedKey);
+      if (departure) return departure;
       const weightDifference = b.slot.weight - a.slot.weight;
       if (weightDifference) return weightDifference;
       const diagonalA = a.slot.i !== currentCell.i && a.slot.j !== currentCell.j ? 1 : 0;

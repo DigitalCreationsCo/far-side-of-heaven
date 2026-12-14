@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { advance, blendAt } from '../src/atlas.js';
+import { selectRenderLayers } from '../src/performance.js';
 import {
   assetPrefetchDepths, createAssetPrefetchPlan, createStreamingPlan, plotRadius, prefetchDepth,
   prefetchDepths, TRANSITION_OUTER_FRACTION,
@@ -68,6 +69,20 @@ describe('streaming prefetch boundaries', () => {
     expect(walk(-1)).toEqual(['cell:1,0', 'cell:0,0']);
   });
 
+  it('keeps the fading floor resident and selected at a corner until the handoff completes', () => {
+    const { atlas, plotAt } = mapWithPlot(10);
+    const departedCell = { i: 0, j: 0 };
+    const position = { i: 1, j: 0, u: -0.87, v: 0.99 };
+    const plan = createStreamingPlan(atlas, { maxResidentWorlds: 2 });
+    const sample = position => {
+      const blend = blendAt(position, plotAt, undefined, departedCell, true);
+      const layers = selectRenderLayers(blend.slots, position, { departedCell });
+      const neighbor = layers.find(slot => slot.i !== position.i || slot.j !== position.j);
+      return plan(position, blend, neighbor);
+    };
+    expect(sample(position)).toEqual(['cell:1,0', 'cell:0,0']);
+    expect(sample({ ...position, u: -0.45 })).toEqual(['cell:1,0', 'cell:1,1']);
+  });
 
   it('uses a broader byte-fetch ring before scene construction', () => {
     const plot = { edges: { west: 10, east: 10, north: 10, south: 10 }, bands: { west: 2, east: 2, north: 2, south: 2 } };
