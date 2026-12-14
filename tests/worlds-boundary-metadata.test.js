@@ -8,6 +8,28 @@ describe('Seijaku fence-aligned plot', () => {
   const plot = createBoundaryPlot(seijakuBoundary, { unitsPerMeter: 1 });
   const plotAt = (i, j) => i === 0 && j === 0 ? plot : 300;
 
+  it.each([
+    [{ i: 1, j: 0, u: -0.999, v: -0.3 }, -0.5, 0, { u: -1, v: -0.3 }],
+    [{ i: -1, j: 0, u: 0.999, v: 0.3 }, 0.5, -0.2, { u: 1, v: 0.3 - 0.2 / 300 }],
+    [{ i: 0, j: 1, u: 0.3, v: -0.999 }, 0, -0.5, { u: 0.3, v: -1 }],
+    [{ i: 0, j: -1, u: -0.3, v: 0.999 }, 0.2, 0.5, { u: -0.3 + 0.2 / 300, v: 1 }],
+  ])('does not skip Seijaku when crossing a non-overlapping seam from %o', (start, dx, dz, edge) => {
+    const end = advance(start, dx, dz, plotAt);
+    expect(end).toMatchObject({ i: start.i, j: start.j });
+    expect(end.u).toBeCloseTo(edge.u);
+    expect(end.v).toBeCloseTo(edge.v);
+  });
+
+  it('crosses only one cell when stepping from an inside corner toward a shared edge', () => {
+    const start = { i: 0, j: 0, u: 0.99, v: 0.99 };
+    const end = advance(start, 0.2, 0.2, plotAt);
+    expect(end).toMatchObject({ i: 0, j: 1 });
+    const fromGarden = metersInCell(end, 0, 0, plotAt);
+    const startMeters = metersInCell(start, 0, 0, plotAt);
+    expect(fromGarden.x - startMeters.x).toBeCloseTo(0.2);
+    expect(fromGarden.z - startMeters.z).toBeCloseTo(0.2);
+  });
+
   it('includes the wall caps and gate roof, but not the decorative lawn beyond them', () => {
     for (const [x, z] of [[-15.33, -27.33], [14.33, 31.33], [0.05, 31.99]]) {
       expect(shapeContains(plot.shape, x, z)).toBe(true);

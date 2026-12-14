@@ -103,7 +103,16 @@ edge        → crossing into the adjacent atlas cell
 ```
 
 There is no fixed 24 m fade cap. In a 200 m half-size world the band can be 40 m; in a 10 m half-size
-world it is 2 m. This is intentional: portal width is authored by the world's actual boundary.
+world it is 2 m. This is intentional: arrival width follows the world's actual boundary. On exit,
+the departing layer fades out within 300 ms even if the player stops inside the arrival band.
+It stays hidden until the player moves back toward that seam.
+Fades and streaming measure distance to those grid seams, not to the curved visual silhouette:
+standing at the west edge of a circular plot does not open portals to the north or south.
+
+Movement resolves the first seam hit by the step. Where two grid edges overlap, distance along
+the seam carries through in metres. Outside that overlap, the seam blocks the crossing and the
+player can slide along it instead of skipping into a third cell. This does not add wall or prop
+collision inside a plot.
 
 Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
 long before the fade starts, and may represent it as an impostor during the early part of the fade.

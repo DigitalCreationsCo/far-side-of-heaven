@@ -28,9 +28,10 @@ screen-space or cell-size constants.
    speed, 120 m is roughly ten seconds of lead time.
 3. **Visible/fade ring** — the innermost 20% of each edge distance. At most two worlds are rasterized,
    even if three are resident or four cells mathematically contribute at a corner.
-4. **Exit** — once a departed world is outside the fade and the player is not moving back toward it,
-   the host disposes the instance. Adapter `dispose()` implementations must release geometries,
-   materials, textures, and private render targets they own.
+4. **Exit** — the departing cell stops drawing at the end of its spatial fade or after 300 ms,
+   whichever comes first, even when the player stops at the seam. The host disposes the world if no
+   other nearby cell needs it. Adapter `dispose()` implementations must release geometries, materials,
+   textures, and private render targets they own.
 
 The prefetch and build rings are direction-aware. Standing still does not keep every behind-the-player
 world alive; visible worlds remain resident until their fade is complete.

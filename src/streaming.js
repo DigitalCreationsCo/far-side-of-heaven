@@ -1,5 +1,5 @@
 import {
-  bandsOf, distancesInPlot, edgesOf, EDGE_FADE_FRACTION, metersFromNormalised,
+  bandsOf, distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION, metersFromNormalised,
 } from './boundaries.js';
 import { metersInCell } from './atlas.js';
 
@@ -73,7 +73,7 @@ function directionalCandidates(atlas, position, depths, movement) {
   const plot = plotOfWorld(atlas.worldAt(i, j));
   if (!plot) return [];
   const meters = metersFromNormalised(position.u, position.v, plot);
-  const distances = distancesInPlot(plot, meters.x, meters.z);
+  const distances = distancesToCellSeams(plot, meters.x, meters.z);
   const approachingSide = side => {
     // On the first sample after a teleport/spawn there is no trustworthy velocity, so use
     // proximity alone. After that, preload only edges the player is moving toward; this is what

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { advance, blendAt, metersInCell } from '../src/atlas.js';
+import { createBoundaryPlot } from '../src/boundaries.js';
 import { RENDER_WEIGHT_MIN } from '../src/performance.js';
-import { cellCameraFrame, departureAfterMove, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
+import { cellCameraFrame, createPortalTransition, departureAfterMove, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
+import { createStreamingPlan } from '../src/streaming.js';
 
 it('preserves the topmost cell through a crossing, stationary rotation, and immediate reversal', () => {
   const a = { i: 0, j: 0, u: 0.99, v: 0 };
@@ -12,6 +14,61 @@ it('preserves the topmost cell through a crossing, stationary rotation, and imme
   expect(departureAfterMove(b, { ...b, u: -0.97 }, departing)).toBe(departing);
   expect(departureAfterMove(b, a, departing)).toBeNull();
   expect(departureAfterMove(a, { i: 0, j: 1 }, null)).toEqual({ i: 0, j: 0 });
+});
+
+describe('departure lifecycle', () => {
+  const a = { i: 0, j: 0, u: 0.99, v: 0 };
+  const b = { i: 1, j: 0, u: -1 + 7 / 300, v: 0 };
+  const garden = { id: 'seijaku', plot: 13 };
+  const orbit = { id: 'lanternfall', plot: createBoundaryPlot({
+    shape: { type: 'circle', center: [0, 0], radius: 300 },
+  }, {}) };
+  const atlas = { worldAt: (i, j) => (i + j) % 2 === 0 ? garden : orbit };
+  const plotAt = (i, j) => atlas.worldAt(i, j).plot;
+  const oldWeight = ({ blend }) => blend.slots.find(slot => slot.i === 0 && slot.j === 0)?.weight ?? 0;
+
+  it('fades and releases the old world while stopped in a much larger arrival band', () => {
+    const portal = createPortalTransition(plotAt);
+    const plan = createStreamingPlan(atlas);
+    plan(a, portal(a, 0).blend);
+    const crossing = portal(b, 1000);
+    expect(crossing.departedCell).toEqual({ i: 0, j: 0 });
+    expect(plan(b, crossing.blend)).toContain(garden.id);
+    const midway = portal(b, 1150);
+    expect(oldWeight(midway)).toBeGreaterThan(0);
+    expect(oldWeight(midway)).toBeLessThan(oldWeight(crossing));
+    const stopped = portal(b, 1300);
+    expect(stopped.departedCell).toBeNull();
+    expect(oldWeight(stopped)).toBe(0);
+    expect(plan(b, stopped.blend)).toEqual([orbit.id]);
+    expect(portal(b, 1400)).toBe(stopped);
+    const away = { ...b, u: -0.95 };
+    expect(oldWeight(portal(away, 1500))).toBe(0);
+    expect(oldWeight(portal({ ...away, v: 0.01 }, 1600))).toBe(0);
+    expect(oldWeight(portal(b, 1700))).toBeGreaterThan(0);
+  });
+
+  it('cancels on reversal and releases sooner when the spatial fade finishes first', () => {
+    const portal = createPortalTransition(() => 10);
+    portal(a, 0);
+    const near = { ...b, u: -0.99 };
+    expect(portal(near, 10).departedCell).toEqual({ i: 0, j: 0 });
+    expect(portal(a, 20).departedCell).toBeNull();
+    portal(near, 30);
+    expect(portal({ ...near, u: -0.5 }, 40).departedCell).toBeNull();
+    expect(oldWeight(portal({ ...near, u: -0.95 }, 50))).toBeGreaterThan(0);
+  });
+
+  it('does not keep the garden loaded in a different cell beside a curved boundary', () => {
+    const portal = createPortalTransition(plotAt);
+    const plan = createStreamingPlan(atlas);
+    plan(a, portal(a, 0).blend);
+    const onWestSeam = { ...b, u: -0.999 };
+    plan(onWestSeam, portal(onWestSeam, 50).blend);
+    const { blend } = portal(onWestSeam, 350);
+    expect(blend.slots.filter(slot => slot.visible)).toEqual([{ i: 1, j: 0, visible: true, weight: 1 }]);
+    expect(plan(onWestSeam, blend)).toEqual([orbit.id]);
+  });
 });
 
 describe('first-raster reveal', () => {

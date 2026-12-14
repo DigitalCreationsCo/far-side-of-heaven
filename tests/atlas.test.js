@@ -151,7 +151,7 @@ describe('asymmetric authoritative plots', () => {
     expect(east.weight).toBeCloseTo(0.5); // 2 m remain of the 4 m east fade band
   });
 
-  it('uses exact circular ray distances while preserving grid-compatible centre topology', () => {
+  it('uses the circular plot radius for the grid seam on the centreline', () => {
     const plot = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 10 } }, { unitsPerMeter: 1 });
     const circular = () => plot;
     const blend = blendAt({ i: 0, j: 0, u: 0.9, v: 0 }, circular, undefined, undefined, true);

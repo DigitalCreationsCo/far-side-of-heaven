@@ -246,6 +246,11 @@ export function normalisedFromMeters(x, z, plot) {
 /** Metric distances to cell edges. Boundary plots may override this with exact shape raycasts. */
 export function distancesInPlot(plot, x, z) {
   if (typeof plot?.distancesAt === 'function') return plot.distancesAt(x, z);
+  return distancesToCellSeams(plot, x, z);
+}
+
+/** Distances to the traversal grid, independent of the shape used to mask material. */
+export function distancesToCellSeams(plot, x, z) {
   const edges = edgesOf(plot);
   return {
     west: edges.west + x, east: edges.east - x,

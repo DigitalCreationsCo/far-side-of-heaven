@@ -2,7 +2,7 @@
 // worlds blend at their borders. No three.js and no DOM, so every rule here is unit-tested.
 
 import {
-  bandsOf, distancesInPlot, edgesOf, metersFromNormalised, normalisedFromMeters,
+  bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters,
 } from './boundaries.js';
 
 export const BAND_METERS = 24;          // generic atlas default; the host supplies its padded edge width
@@ -108,33 +108,43 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
   let { i, j } = position;
   let plot = plotAt(i, j), edges = edgesOf(plot);
   let { x, z } = metersFromNormalised(position.u, position.v, plot);
-  x += stepXMeters; z += stepZMeters;
+  let dx = stepXMeters, dz = stepZMeters;
 
   for (let guard = 0; guard < 64; guard++) {
-    let crossed = false;
-    if (x > edges.east) {
-      const overshoot = x - edges.east;
-      i += 1; crossed = true;
-      plot = plotAt(i, j); edges = edgesOf(plot);
-      x = -edges.west + overshoot;
-    } else if (x < -edges.west) {
-      const overshoot = -edges.west - x;
-      i -= 1; crossed = true;
-      plot = plotAt(i, j); edges = edgesOf(plot);
-      x = edges.east - overshoot;
+    const edgeX = dx > 0 ? edges.east : -edges.west;
+    const edgeZ = dz > 0 ? edges.south : -edges.north;
+    const hitX = dx ? Math.max(0, (edgeX - x) / dx) : Infinity;
+    const hitZ = dz ? Math.max(0, (edgeZ - z) / dz) : Infinity;
+    const hit = Math.min(hitX, hitZ);
+    if (hit >= 1) {
+      x += dx;
+      z += dz;
+      break;
     }
-    if (z > edges.south) {
-      const overshoot = z - edges.south;
-      j += 1; crossed = true;
-      plot = plotAt(i, j); edges = edgesOf(plot);
-      z = -edges.north + overshoot;
-    } else if (z < -edges.north) {
-      const overshoot = -edges.north - z;
-      j -= 1; crossed = true;
-      plot = plotAt(i, j); edges = edgesOf(plot);
-      z = edges.south - overshoot;
+
+    // Resolve the first edge along the step, not X first. Preserve transverse metres only
+    // where both plots share the seam; otherwise slide along the edge instead of skipping cells.
+    const crossesX = hitX <= hitZ;
+    const di = crossesX ? Math.sign(dx) : 0, dj = crossesX ? 0 : Math.sign(dz);
+    x = crossesX ? edgeX : x + dx * hit;
+    z = crossesX ? z + dz * hit : edgeZ;
+    dx *= 1 - hit;
+    dz *= 1 - hit;
+    const nextPlot = plotAt(i + di, j + dj), nextEdges = edgesOf(nextPlot);
+    const overlaps = crossesX
+      ? z >= -nextEdges.north && z <= nextEdges.south
+      : x >= -nextEdges.west && x <= nextEdges.east;
+    if (!overlaps) {
+      if (crossesX) dx = 0;
+      else dz = 0;
+      continue;
     }
-    if (!crossed) break;
+    i += di;
+    j += dj;
+    plot = nextPlot;
+    edges = nextEdges;
+    if (crossesX) x = di > 0 ? -edges.west : edges.east;
+    else z = dj > 0 ? -edges.north : edges.south;
   }
   return { i, j, ...normalisedFromMeters(x, z, plot) };
 }
@@ -259,7 +269,7 @@ function blendAxis(coordinate, index, distances, bands, enteredFrom, oneSided, l
 export function blendAt(position, plotAt, bandMeters, enteredFrom, oneSided = false) {
   const plot = plotAt(position.i, position.j);
   const own = metersFromNormalised(position.u, position.v, plot);
-  const distances = distancesInPlot(plot, own.x, own.z);
+  const distances = oneSided ? distancesToCellSeams(plot, own.x, own.z) : distancesInPlot(plot, own.x, own.z);
   const legacyBand = typeof plot === 'number' ? bandMetersOf(plot) : undefined;
   const bands = bandsOf(plot, bandMeters ?? legacyBand);
   const axisX = blendAxis(position.u, position.i, distances, bands, enteredFrom?.i, oneSided, 'west', 'east');

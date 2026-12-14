@@ -1,6 +1,6 @@
 // Colonies host: one renderer, one camera pose, one animation loop for every world.
 import * as THREE from '../vendor/three/three.module.js';
-import { createAtlas, blendAt, metersInCell } from './atlas.js';
+import { createAtlas, metersInCell } from './atlas.js';
 import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds.js';
 import { createCompositor } from './compositor.js';
 import { createAssetPrefetchPlan, createStreamingPlan } from './streaming.js';
@@ -8,7 +8,7 @@ import { createPlayer, readPlayerState, writePlayerState } from './player.js';
 import { createHud } from './hud.js';
 import { createPerformanceMetrics } from './metrics.js';
 import { createPerformanceHud } from './performance-hud.js';
-import { cellCameraFrame, departureAfterMove, followGround, heightInScene, layerOpacity } from './transitions.js';
+import { cellCameraFrame, createPortalTransition, followGround, heightInScene, layerOpacity } from './transitions.js';
 import {
   createQualityController, layerModeForCell, MAX_RENDER_LAYERS, QUALITY_TIERS,
   qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers,
@@ -43,6 +43,7 @@ async function start() {
   const plotAt = (i, j) => atlas.worldAt(i, j).plot ?? atlas.worldAt(i, j).halfSize;
   const plan = createStreamingPlan(atlas);
   const assetPrefetchPlan = createAssetPrefetchPlan(atlas);
+  const portalTransition = createPortalTransition(plotAt);
   const playerStorage = (() => { try { return window.localStorage; } catch { return null; } })();
   const playerStateKey = `colonies:player:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`
     + `:${atlas.matching}:${query.get('seed') ?? ''}:${query.get('start') ?? ''}`;
@@ -103,7 +104,7 @@ async function start() {
   resize();
 
   let previous = performance.now(), time = 0, cellKey = '', lastSavedAt = 0, frameCounter = 0;
-  let lastPosition, enteredFrom, renderSlots, visibleIds;
+  let portal, renderSlots, visibleIds;
   let groundMeters;
   const layerStates = new Map();  // per-cell impostor/live mode, refresh pose and coverage validity
   const frameInfo = { visible: [], fps: 0 };
@@ -124,20 +125,17 @@ async function start() {
       lastSavedAt = now;
     }
 
-    // Looking around and animation don't change the residency plan or credits.
-    if (!lastPosition || position.i !== lastPosition.i || position.j !== lastPosition.j
-      || position.u !== lastPosition.u || position.v !== lastPosition.v) {
-      enteredFrom = departureAfterMove(lastPosition, position, enteredFrom);
-      lastPosition = { ...position };
-      // Boundary plots carry their own per-edge 20% fade bands. Before a crossing the current
-      // world remains opaque while the destination arrives; after it the departed world recedes.
-      const blend = blendAt(position, plotAt, undefined, enteredFrom, true);
-      const visibleSlots = blend.slots.filter(slot => slot.visible);
-      if (enteredFrom && !visibleSlots.some(slot => slot.i === enteredFrom.i && slot.j === enteredFrom.j)) {
-        enteredFrom = null;
+    const nextPortal = portalTransition(position, now);
+    const { blend, departedCell } = nextPortal;
+    // A departure can finish while stopped; otherwise looking around doesn't change residency.
+    if (nextPortal !== portal) {
+      if (tracePerformance && portal?.departedCell && !departedCell) {
+        log('debug', `departure finished for cell ${portal.departedCell.i},${portal.departedCell.j}`);
       }
+      portal = nextPortal;
+      const visibleSlots = blend.slots.filter(slot => slot.visible);
       // Rasterize only the current cell and one contributor; speculative residency can use a third.
-      renderSlots = selectRenderLayers(visibleSlots, position, { maxLayers: MAX_RENDER_LAYERS, departedCell: enteredFrom });
+      renderSlots = selectRenderLayers(visibleSlots, position, { maxLayers: MAX_RENDER_LAYERS, departedCell });
       const rasterNeighbor = renderSlots.find(slot => slot.i !== position.i || slot.j !== position.j);
       const ids = plan(position, blend, rasterNeighbor);
       const idsKept = [...new Set(ids)];
@@ -275,8 +273,7 @@ async function start() {
     host.releaseRenderer();
     const compositorStarted = performance.now();
     const currentCell = { i: position.i, j: position.j };
-    const departedVisible = enteredFrom && slots.some(slot => slot.i === enteredFrom.i && slot.j === enteredFrom.j && slot.weight > 0);
-    compositor.draw(slots, currentCell, departedVisible ? enteredFrom : currentCell);
+    compositor.draw(slots, currentCell, departedCell ?? currentCell);
     performanceMetrics.recordCompositor(performance.now() - compositorStarted);
 
     // Frames spent waiting for the first world are not evidence that the device can recover to a
