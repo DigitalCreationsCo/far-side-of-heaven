@@ -93,6 +93,14 @@ describe('movement across worlds of different sizes', () => {
     const south = advance({ i: 0, j: 0, u: 0, v: 0.99 }, 0, 1, halfSizeAt);
     expect(south.j).toBe(1);
   });
+
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])('crosses ordinary clipped seams toward (%i, %i)', (di, dj) => {
+    const clipped = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 10 }, hardClip: true }, {});
+    const plotAt = (i, j) => i === 0 && j === 0 ? clipped : 20;
+    const end = advance({ i: 0, j: 0, u: di, v: dj }, di * 0.5, dj * 0.5, plotAt);
+    expect(end).toEqual({ i: di, j: dj, u: -di * 0.975 || 0, v: -dj * 0.975 || 0 });
+  });
+
   it('measures positions in a neighbouring cell with consistent metres', () => {
     const here = { i: 0, j: 0, u: 0.9, v: 0 };
     expect(metersInCell(here, 0, 0, halfSizeAt).x).toBeCloseTo(45);

@@ -127,6 +127,11 @@ use `[]` to seal all edges. A crossing must satisfy both plots' openings.
 Seijaku's 29.68 m by 58.68 m footprint ends at the outer wall trim. Only the south front gate
 admits crossings. The decorative lawn and the part of the gate eave beyond the wall do not draw.
 
+If the atlas has worlds without `openings`, it reserves odd rows and columns for those worlds.
+This keeps a connected network of open seams and places an open world beside each gated plot.
+Crossings still require overlapping edge spans. A filter containing only walled worlds has no
+guaranteed route; visual clipping alone does not make a world walled.
+
 Fading and rasterization are related but distinct. The host may fetch or construct a neighbouring world
 long before the fade starts, and may represent it as an impostor during the early part of the fade.
 Each cell combines its spatial fade with a 250 ms reveal starting at its first presentable raster.

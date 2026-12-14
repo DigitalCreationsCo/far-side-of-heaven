@@ -46,8 +46,9 @@ export const bandMetersOf = halfSize => Math.min(BAND_METERS, halfSize * BAND_MA
  *
  * Cells are coloured like a chessboard. Even cells draw a world at random. Odd cells draw one that
  * differs from all four neighbours and, with `matching: 'similar'`, prefer worlds that share biome
- * tags with those neighbours. Every border lies between an even and an odd cell, so every border is
- * matched, no world borders itself, and the result depends only on (i, j): all players see one map.
+ * tags with those neighbours. Worlds with restricted edges can occupy even-even cells, leaving
+ * connected open routes along odd rows and columns when the registry includes an open world.
+ * The result depends only on the cell coordinates and atlas options.
  */
 export function createAtlas(worlds, { matching = 'similar', seed = 0, start = null } = {}) {
   if (!Array.isArray(worlds) || !worlds.length) throw new Error('[atlas] at least one world is required');
@@ -60,26 +61,18 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
   const worldStart = start ? worldsSorted.find(world => world.id === start) : null;
   if (start && !worldStart) throw new Error(`[atlas] start world "${start}" is not registered`);
 
-  const drawRandom = (i, j) => (worldStart && i === 0 && j === 0)
-    ? worldStart
-    : worldsSorted[hashCell(i, j, seed) % worldsSorted.length];
+  const worldsOpen = worldsSorted.filter(world => !world.plot?.openings);
+  const worldsOnRoute = worldsOpen.length ? worldsOpen : worldsSorted;
+  function drawRandom(i, j) {
+    if (worldStart && i === 0 && j === 0) return worldStart;
+    const eligible = (i | j) & 1 ? worldsOnRoute : worldsSorted;
+    return eligible[hashCell(i, j, seed) % eligible.length];
+  }
 
   function drawMatched(i, j) {
     const neighbours = [drawRandom(i + 1, j), drawRandom(i - 1, j), drawRandom(i, j + 1), drawRandom(i, j - 1)];
-    const candidates = worldsSorted.filter(world => !neighbours.includes(world));
-    if (!candidates.length) {
-      // Fewer worlds than a cell has neighbours: repeats are unavoidable, so fall back to a random draw.
-      // In filtered maps, don't put a sealed edge in front of an authored entrance if an open
-      // world is available instead. A Seijaku copy immediately south would seal both courtyards.
-      const fallback = drawRandom(i, j);
-      const sides = ['east', 'west', 'south', 'north'];
-      const blocksGate = fallback.plot?.openings && neighbours.some((world, k) => {
-        const openings = world.plot?.openings;
-        return openings && (openings.some(opening => opening.side === sides[k ^ 1])
-          || fallback.plot.openings.some(opening => opening.side === sides[k]));
-      });
-      return blocksGate ? worldsSorted.find(world => !world.plot?.openings) ?? fallback : fallback;
-    }
+    const candidates = worldsOnRoute.filter(world => !neighbours.includes(world));
+    if (!candidates.length) return drawRandom(i, j); // Repeat an eligible world rather than closing a route.
     const weights = candidates.map(world => {
       if (matching === 'random') return 1;
       const affinity = neighbours.reduce((sum, neighbour) => sum + similarity(world, neighbour), 0);

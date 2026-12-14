@@ -90,7 +90,9 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   tone mapping, shadow settings, and clear colour per world.
 - **The map** (`src/atlas.js`) is an infinite deterministic grid. Cells are coloured like a chessboard:
   odd cells pick a world that differs from cardinal neighbours where possible, weighted toward shared
-  biome tags.
+  biome tags. When an open world is available, walled worlds stay off the connected routes along
+  odd rows and columns. A Seijaku-only preview still has walls on both sides of each seam; use
+  `?worlds=seijaku,lanternfall&start=seijaku` to test a gate crossing.
 - **Authored boundaries** (`src/boundaries.js`). Every `world.js` exports a rect/circle boundary and
   plot frame in scene units. Movement distances, edge fades, portal clipping, streaming radii, and
   validation use those authored boundaries rather than fixed square guesses.

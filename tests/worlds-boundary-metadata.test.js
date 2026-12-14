@@ -14,6 +14,32 @@ describe('Seijaku fence-aligned plot', () => {
     expect(atlas.worldAt(0, 1).id).toBe('lanternfall');
   });
 
+  it('does not open a wall to force a crossing in a Seijaku-only preview', () => {
+    const atlas = createAtlas([{ id: 'seijaku', halfSize: 28, plot }]);
+    const start = { i: 0, j: 0, u: -1.75 / plot.edges.west, v: 1 };
+    expect(advance(start, 0, 0.5, (i, j) => atlas.worldAt(i, j).plot)).toEqual(start);
+  });
+
+  it.each(['similar', 'random'])('keeps open-world routes connected in the two-world %s map', matching => {
+    const atlas = createAtlas([{ id: 'seijaku', halfSize: 28, plot }, { id: 'lanternfall', halfSize: 300 }],
+      { matching, start: 'seijaku' });
+    const atlasPlotAt = (i, j) => atlas.worldAt(i, j).plot ?? 300;
+    for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) {
+      if (atlas.worldAt(i, j).id === 'seijaku') {
+        const start = { i, j, u: -1.75 / plot.edges.west, v: 1 };
+        const outside = advance(start, 0, 0.5, atlasPlotAt);
+        expect(outside).toMatchObject({ i, j: j + 1 });
+        continue;
+      }
+      // Require an exit to another open world, not a dead end through a courtyard gate.
+      const exits = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([di, dj]) => {
+        const end = advance({ i, j, u: di, v: dj }, di * 0.5, dj * 0.5, atlasPlotAt);
+        return (end.i !== i || end.j !== j) && atlas.worldAt(end.i, end.j).id === 'lanternfall';
+      });
+      expect(exits.length, `open-world exits from (${i}, ${j})`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it.each([
     [{ i: 1, j: 0, u: -0.999, v: -0.3 }, -0.5, 0, { u: -1, v: -0.3 }],
     [{ i: -1, j: 0, u: 0.999, v: 0.3 }, 0.5, -0.2, { u: 1, v: 0.3 - 0.2 / 300 }],
