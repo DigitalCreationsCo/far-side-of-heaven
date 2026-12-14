@@ -262,7 +262,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   uniforms.sight.value = view.sight;
 
   const landscape = new landscapeModule.Landscape();
-  // upstream/src/landscape.js expects Vite's `?worker&inline` import syntax. Colonies serves native
+  // upstream/src/landscape.js expects Vite's `?worker&inline` import syntax. The host serves native
   // ES modules instead, so construct the same module worker explicitly and mirror Landscape's small
   // message protocol. Failure deliberately leaves the original synchronous fallback intact.
   let landscapeWorker = null, landscapeWorkerUrls = [];

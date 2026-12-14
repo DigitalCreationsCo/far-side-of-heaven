@@ -5,6 +5,7 @@
 // renderer, and requestAnimationFrame is replaced by a queue the host flushes when it draws the
 // world. The page keeps its own DOM, assets and code; the host steers its camera (see adoptCamera).
 import * as THREE from '../vendor/three/three.module.js';
+import { APP_NAME } from './app-name.js';
 import { fetchAsset } from './assets.js';
 
 const READY_TIMEOUT_MS = 90000, PUMP_INTERVAL_MS = 16;
@@ -16,12 +17,12 @@ const RAF_QUEUE = `<script>(() => {
   for (const name of ['ArrayBuffer', 'DataView', 'Float32Array', 'Float64Array', 'Int8Array', 'Int16Array', 'Int32Array',
     'Uint8Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'BigInt64Array', 'BigUint64Array']) window[name] = parent[name];
   let queue = [], next = 0;
-  window.__coloniesErrors = [];
-  addEventListener('error', event => { window.__coloniesErrors.push(String(event.error?.stack || event.message)); console.error('[page]', event.error || event.message); });
-  addEventListener('unhandledrejection', event => { window.__coloniesErrors.push(String(event.reason?.stack || event.reason)); console.error('[page]', event.reason); });
+  window.__worldPageErrors = [];
+  addEventListener('error', event => { window.__worldPageErrors.push(String(event.error?.stack || event.message)); console.error('[page]', event.error || event.message); });
+  addEventListener('unhandledrejection', event => { window.__worldPageErrors.push(String(event.reason?.stack || event.reason)); console.error('[page]', event.reason); });
   window.requestAnimationFrame = callback => { queue.push([++next, callback]); return next; };
   window.cancelAnimationFrame = id => { queue = queue.filter(entry => entry[0] !== id); };
-  window.__coloniesTick = time => {
+  window.__worldPageTick = time => {
     const due = queue; queue = [];
     for (const [, callback] of due) { try { callback(time); } catch (error) { console.error('[page]', error); } }
   };
@@ -29,7 +30,7 @@ const RAF_QUEUE = `<script>(() => {
 
 function shimSource(id) {
   const names = Object.keys(THREE).filter(name => name !== 'WebGLRenderer' && /^[A-Za-z_$][\w$]*$/.test(name));
-  return `const bridge = parent.__coloniesPages[${JSON.stringify(id)}], T = bridge.THREE;
+  return `const bridge = parent.__worldPageBridges[${JSON.stringify(id)}], T = bridge.THREE;
 export const { ${names.join(', ')} } = T;
 export function WebGLRenderer(parameters = {}) { return bridge.acquire(parameters); }
 export default T;`;
@@ -75,14 +76,14 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null, trans
   if (!response.ok) throw new Error(`[page-world] ${response.status} ${response.statusText} for ${urlPage}`);
   const source = await response.text();
   signal.throwIfAborted();
-  window.__coloniesPages ??= {};
-  window.__coloniesPages[world.id] = {
+  window.__worldPageBridges ??= {};
+  window.__worldPageBridges[world.id] = {
     THREE,
     acquire: parameters => world.acquireRenderer(parameters),
   };
   const urlShim = URL.createObjectURL(new Blob([shimSource(world.id)], { type: 'text/javascript' }));
   const iframe = document.createElement('iframe');
-  iframe.title = `${world.manifest.name} (rendered into Colonies)`;
+  iframe.title = `${world.manifest.name} (rendered into ${APP_NAME})`;
   iframe.setAttribute('aria-hidden', 'true'); iframe.tabIndex = -1;
   iframe.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;opacity:0;pointer-events:none;z-index:-1';
   const sourceTransformed = transform ? await transform(source) : source;
@@ -110,7 +111,7 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null, trans
   function close() {
     iframe.remove();
     URL.revokeObjectURL(urlShim);
-    delete window.__coloniesPages[world.id];
+    delete window.__worldPageBridges[world.id];
   }
   try {
     await writeDocumentProgressively(iframe.contentDocument, html, signal);
@@ -118,7 +119,7 @@ export async function loadPage(world, urlWorlds, path, { readyWhen = null, trans
     close();
     throw error;
   }
-  const tick = () => iframe.contentWindow?.__coloniesTick?.(performance.now());
+  const tick = () => iframe.contentWindow?.__worldPageTick?.(performance.now());
   // The page's startup usually waits on animation frames, so drive them until it draws by itself.
   const pump = setInterval(tick, PUMP_INTERVAL_MS);
   const started = performance.now();

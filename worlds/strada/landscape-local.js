@@ -1,6 +1,6 @@
 // Adapter-owned variant of upstream/src/landscape.js. The upstream module imports
 // `scatter-worker.js?worker&inline`, a Vite-only specifier; evaluated natively it also installs a
-// window message handler because `self` is the window. Colonies therefore attaches its own explicit
+// window message handler because `self` is the window. The host therefore attaches its own explicit
 // module worker while preserving the same cache ranges and synchronous fallback semantics.
 import { scatter } from './upstream/src/scatter.js';
 import { roadData } from './upstream/src/road.js';

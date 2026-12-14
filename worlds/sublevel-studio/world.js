@@ -10,7 +10,7 @@ export const boundary = {
 
 // Everything after the first module script is DOM-only furniture: an embedded copy of three.js,
 // a paper-certificate canvas, terrain/CRT demos, and a raw-WebGL VHS overlay. The iframe itself is
-// invisible in Colonies, so those scripts can only burn CPU/GPU without contributing pixels. Keep
+// invisible in the host, so those scripts can only burn CPU/GPU without contributing pixels. Keep
 // the main studio module and remove the later scripts during the adapter rewrite; upstream remains
 // byte-for-byte untouched.
 function patchMainModule(html, { dprCap = 1.5, samples = 2 } = {}) {

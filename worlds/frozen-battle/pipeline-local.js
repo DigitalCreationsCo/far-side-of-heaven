@@ -1,7 +1,7 @@
 // Adapter-owned derivative of upstream/film/src/gfx/pipeline.js (MIT, copyright millZach).
 // The upstream pipeline is a fixed-size film renderer with no dispose contract. This version keeps
 // its pass graph and shaders intact while making the private targets resizable and explicitly
-// disposable, as required by the Colonies world lifecycle.
+// disposable, as required by the host's world lifecycle.
 import * as THREE from 'three';
 
 const VERT = `varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;

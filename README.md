@@ -1,4 +1,4 @@
-# Colonies
+# The Geography of Heaven
 
 One walkable 3D world stitched from three.js worlds made by different people. Walk in any direction and
 the next world is fetched, built, and composited across the border. Each world keeps its own code,
@@ -55,7 +55,7 @@ walking plot and are not redistributed. The habitat survey is gzip-compressed lo
 before the ordinary upstream parser runs, while lake, headland, ridge, forest-floor and wind binaries
 remain under `worlds/strada/upstream/`. See `worlds/strada/assets/README.md`. The walking adapter
 samples Strada's surveyed verge/bridge footway rather than dropping the player at the pavement edge.
-Because Colonies has neither collision nor swimming, Strada's walking height never drops below the lake
+Because the host has neither collision nor swimming, Strada's walking height never drops below the lake
 surface when the player leaves the elevated road; raw survey terrain under the water is lake bed, not a
 walkable valley floor. FreeBlock's compressed GLBs use the MIT meshoptimizer decoder vendored in
 `vendor/meshoptimizer/`.
@@ -67,6 +67,19 @@ submitted as a pull request. Boundary authoring is specified in
 [WORLD-BOUNDARIES.md](WORLD-BOUNDARIES.md); the performance contract and profiling workflow are in
 [PERFORMANCE.md](PERFORMANCE.md). CI validates the manifest, boundary metadata, tests, and size limit.
 Run `npm run coverage` locally for coverage.
+
+## World composition
+
+The host joins worlds at their boundaries rather than merging them into one scene. This preserves
+each world's lighting and effects while keeping movement, streaming, and credits consistent.
+Only nearby worlds load their heavy assets, but startup still reads metadata for every registered
+world. Each imported codebase also adds porting, compatibility, asset, and licensing work.
+
+Prefer a self-contained scene that uses the host camera and renderer for new contributions. For
+worlds whose appearance can travel as geometry, materials, and baked lighting, a GLB plus a small
+`world.js` adapter can avoid importing an entire upstream app. Keep code-based adapters for
+procedural scenes and effects that don't survive that export. The same-origin page adapter is for
+trusted legacy worlds, not a sandbox for arbitrary contributor code.
 
 ## How it works
 
@@ -107,7 +120,7 @@ Run `npm run coverage` locally for coverage.
 - **Metrics** (`src/metrics.js`, `src/performance-hud.js`). The HUD shows frame percentiles, CPU and
   compositor time, whole-frame draw calls/triangles, rasterized layer modes, target memory,
   page-wide JS heap, resolution, quality tier, and per-world status/timing. Renderer counters are manually accumulated
-  across every pass because Colonies performs many renders per host frame.
+  across every pass because the host performs many renders per frame.
 
 ## Development
 
@@ -125,7 +138,7 @@ http://127.0.0.1:5173/?debug=1&quality=balanced
 http://127.0.0.1:5173/?debug=1&quality=critical
 ```
 
-`window.colonies` exposes the atlas, host, player, metrics, and quality controller in the browser
+`window.geographyOfHeaven` exposes the atlas, host, player, metrics, and quality controller in the browser
 console. The HUD's heap row is Chromium's whole-page JS heap, not a per-world or GPU-memory measurement;
 target bytes are the renderer-target estimate to use when comparing raster memory.
 

@@ -7,7 +7,7 @@ import { checkWorlds } from '../scripts/check-worlds.mjs';
 const manifest = { name: 'A', authors: [{ name: 'me' }], biome: 'forest', halfSize: 10 };
 
 async function fixture(registry, worlds) {
-  const root = await mkdtemp(join(tmpdir(), 'colonies-'));
+  const root = await mkdtemp(join(tmpdir(), 'world-check-'));
   await writeFile(join(root, 'registry.json'), JSON.stringify(registry));
   for (const [id, files] of Object.entries(worlds)) {
     await mkdir(join(root, id));

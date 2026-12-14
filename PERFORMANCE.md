@@ -1,6 +1,6 @@
-# Colonies performance model
+# The Geography of Heaven performance model
 
-Colonies targets **44 fps on desktop and on recent high-end mobile devices**. That is a 22.7 ms
+The host targets **44 fps on desktop and on recent high-end mobile devices**. That is a 22.7 ms
 whole-frame budget. The compositor is responsible for enforcing that budget because contributors cannot
 know which other worlds, devices, or transition states their world will share the frame with.
 
@@ -55,7 +55,7 @@ A non-current layer has two representations:
 
 - **impostor** — a low-resolution, view-dependent cached raster. It refreshes after camera
   translation/rotation or staleness, with cadence scaled by visual contribution: a neighbour close to
-  the live threshold refreshes roughly twice as eagerly as a distant sliver. Because Colonies already
+  the live threshold refreshes roughly twice as eagerly as a distant sliver. Because the host already
   composites worlds as screen-space images,
   this is more faithful than a two-triangle billboard placed inside the source scene: it preserves the
   same portal clipping, sky crossfade, and coverage semantics without paying a full scene render.
@@ -119,7 +119,10 @@ The HUD shows:
 - drawing-buffer resolution, pixel ratio, quality tier;
 - per-cell/per-world status, representation, cached/live state, and draw time.
 
-`window.colonies.metrics.snapshot({ host: colonies.host, renderer: colonies.renderer, quality: colonies.qualityController.quality() })`
+```js
+const { host, renderer, metrics, qualityController } = window.geographyOfHeaven;
+metrics.snapshot({ host, renderer, quality: qualityController.quality() });
+```
 returns the same data for console profiling. `renderer.info.autoReset` is disabled and reset once per
 host frame, so draw calls/triangles include world colour passes, coverage passes, post-processing, and
 the final composite rather than only the last render call.

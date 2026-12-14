@@ -1,5 +1,6 @@
-// Colonies host: one renderer, one camera pose, one animation loop for every world.
+// One renderer, one camera pose, one animation loop for every world.
 import * as THREE from '../vendor/three/three.module.js';
+import { APP_NAME } from './app-name.js';
 import { createAtlas, metersInCell } from './atlas.js';
 import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds.js';
 import { createCompositor } from './compositor.js';
@@ -17,7 +18,7 @@ import {
 
 const FOV_DEGREES = 60, PIXEL_RATIO_MAX = 1.5, PIXELS_MAX = 2.4e6, FRAME_SECONDS_MAX = 0.1;
 const PLAYER_SAVE_INTERVAL_MS = 100;
-const log = (level, ...args) => console[level]('[colonies]', ...args);
+const log = (level, ...args) => console[level](`[${APP_NAME}]`, ...args);
 
 async function start() {
   const canvas = document.getElementById('view'), elementHud = document.getElementById('hud');
@@ -45,13 +46,14 @@ async function start() {
   const assetPrefetchPlan = createAssetPrefetchPlan(atlas);
   const portalTransition = createPortalTransition(plotAt);
   const playerStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+  // Keep the original storage namespace so the rename does not reset saved positions.
   const playerStateKey = `colonies:player:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`
     + `:${atlas.matching}:${query.get('seed') ?? ''}:${query.get('start') ?? ''}`;
   const hasExplicitStart = ['start', 'i', 'j', 'u', 'v', 'heading', 'pitch', 'lift'].some(name => query.has(name));
   const savedPlayer = hasExplicitStart ? null : readPlayerState(playerStorage, playerStateKey);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-  // Colonies performs many renderer.render() calls per composited frame. Automatic reset would
+  // The host performs many renderer.render() calls per composited frame. Automatic reset would
   // leave renderer.info describing only the final pass, so metrics manually bracket whole frames.
   renderer.info.autoReset = false;
   const hud = createHud(elementHud, manifests);
@@ -286,7 +288,7 @@ async function start() {
   addEventListener('pagehide', () => writePlayerState(playerStorage, playerStateKey, player.state));
 
   // For previews, tests and debugging from the console.
-  window.colonies = {
+  window.geographyOfHeaven = {
     atlas, host, player, renderer, frameInfo, frame,
     metrics: performanceMetrics, performanceHud, qualityController,
   };
@@ -297,5 +299,5 @@ start().catch(error => {
   log('error', 'failed to start:', error);
   const elementError = document.getElementById('fatal');
   elementError.hidden = false;
-  elementError.textContent = `Colonies could not start: ${error.message}`;
+  elementError.textContent = `${APP_NAME} could not start: ${error.message}`;
 });

@@ -209,10 +209,10 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
         // exists. Cache the radius by geometry version instead; repeating that computation for every
         // mesh in every depth capture is far more expensive than the depth traversal itself.
         const geometry = object.geometry;
-        const cachedRadius = geometry.userData.coloniesCoverageRadius;
+        const cachedRadius = geometry.userData.worldCoverageRadius;
         if (!cachedRadius || cachedRadius.version !== geometry.version) {
           geometry.computeBoundingSphere?.();
-          geometry.userData.coloniesCoverageRadius = {
+          geometry.userData.worldCoverageRadius = {
             version: geometry.version, radius: geometry.boundingSphere?.radius ?? 0,
           };
         }
@@ -222,7 +222,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
           Math.hypot(elements[4], elements[5], elements[6]),
           Math.hypot(elements[8], elements[9], elements[10]),
         );
-        const radiusMeters = (geometry.userData.coloniesCoverageRadius.radius ?? 0) * scale / unitsPerMeter;
+        const radiusMeters = (geometry.userData.worldCoverageRadius.radius ?? 0) * scale / unitsPerMeter;
         const threshold = coverageRadiusMeters * (object.isInstancedMesh ? 1.5 : 1);
         if (radiusMeters < threshold) hide(object);
       }

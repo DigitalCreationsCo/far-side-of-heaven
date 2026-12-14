@@ -1,3 +1,5 @@
+import { APP_NAME } from './app-name.js';
+
 function formatMs(value) {
   return `${Number(value || 0).toFixed(value >= 10 ? 1 : 2)}ms`;
 }
@@ -33,7 +35,7 @@ export function createPerformanceHud({
   root.setAttribute('aria-label', 'Performance metrics. Press P to hide.');
   root.innerHTML = `
     <header class="perf-hud-header">
-      <div><span class="perf-kicker">COLONIES</span><strong data-m="fps">—</strong><span class="perf-unit">fps</span></div>
+      <div><span class="perf-kicker">${APP_NAME}</span><strong data-m="fps">—</strong><span class="perf-unit">fps</span></div>
       <kbd>P</kbd>
     </header>
     <section class="perf-grid" aria-label="Frame timing">

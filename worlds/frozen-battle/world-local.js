@@ -1,6 +1,6 @@
 // Adapter-owned derivative of upstream/film/src/world.js (MIT, copyright millZach).
 // It preserves the original scene assembly and per-frame contracts, but construction is async so
-// Colonies can time-slice the procedural ship builds instead of freezing the world being departed.
+// The host can time-slice the procedural ship builds instead of freezing the world being departed.
 import * as THREE from 'three';
 import { makeSky, LOOK } from './upstream/film/src/sky/sky.js';
 import { shared } from './upstream/film/src/ships/hullmat.js';

@@ -1,4 +1,4 @@
-# Adding a world to Colonies
+# Adding a world to The Geography of Heaven
 
 Point your coding agent at this file and your three.js project. One world is one folder and one pull
 request. Read [WORLD-BOUNDARIES.md](WORLD-BOUNDARIES.md) before choosing dimensions and

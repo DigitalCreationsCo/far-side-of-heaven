@@ -1,12 +1,12 @@
 ---
 name: porting
-description: Use when adding, porting, validating, debugging, or performance-optimizing a three.js world in the Colonies repository, editing worlds/<id>/world.js, declaring world boundaries, wiring preload assets, diagnosing portal transitions, or preparing a world pull request.
+description: Use when adding, porting, validating, debugging, or performance-optimizing a three.js world in The Geography of Heaven, editing worlds/<id>/world.js, declaring world boundaries, wiring preload assets, diagnosing portal transitions, or preparing a world pull request.
 metadata:
   category: technique
-  triggers: port world, add world, world.js, world boundary, preload, portal transition, coverageScene, coverageExclude, colonies world, upstream adapter
+  triggers: port world, add world, world.js, world boundary, preload, portal transition, coverageScene, coverageExclude, upstream adapter
 ---
 
-# Porting a Colonies world
+# Porting a world in The Geography of Heaven
 
 ## Mandatory reading
 

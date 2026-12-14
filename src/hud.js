@@ -1,5 +1,7 @@
 // On-screen credits. Every world shows its builders while it is visible, and the credits panel
 // lists every registered world, so nobody's work appears uncredited.
+import { APP_NAME } from './app-name.js';
+
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const safeUrl = url => (/^https?:\/\//i.test(url ?? '') ? url : null);
 const link = (label, url) => (safeUrl(url)
@@ -21,7 +23,7 @@ export function createHud(root, manifests) {
     <button class="hud-button" type="button" aria-expanded="false" aria-controls="hud-panel">Credits</button>
     <p class="hud-help">Click to look · WASD to walk · Shift to run · E / Q to rise and sink · C for credits · P for performance</p>
     <section class="hud-panel" id="hud-panel" hidden aria-label="Credits">
-      <h2>Colonies</h2>
+      <h2>${APP_NAME}</h2>
       <p>One walkable world stitched from three.js worlds made by different builders. Each world keeps its own code, lighting and rendering pipeline.</p>
       <ul>${manifests.map(manifest => `<li data-world="${escapeHtml(manifest.id)}">${creditMarkup(manifest)}${
         manifest.credits?.length ? `<small>${manifest.credits.map(escapeHtml).join('<br>')}</small>` : ''}<em></em></li>`).join('')}</ul>

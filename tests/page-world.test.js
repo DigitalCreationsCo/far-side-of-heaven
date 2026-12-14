@@ -14,8 +14,8 @@ describe('rewritePage', () => {
     expect(out).toContain("import('http://x/vendor/three/addons/loaders/GLTFLoader.js')");
     expect(out).toContain("import 'blob:shim'");
     expect(out).toContain('<base href="http://x/worlds/a/upstream/index.html">');
-    expect(out).toContain('__coloniesTick');
-    expect(out.indexOf('__coloniesTick')).toBeLessThan(out.indexOf('<body>'));
+    expect(out).toContain('__worldPageTick');
+    expect(out.indexOf('__worldPageTick')).toBeLessThan(out.indexOf('<body>'));
   });
   it('rewrites the meshoptimizer CDN dependency to the vendored copy', () => {
     const out = rewritePage('<html><head><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/meshoptimizer@1.2.0/meshopt_decoder.mjs"><script type="module">import { MeshoptDecoder } from "https://cdn.jsdelivr.net/npm/meshoptimizer@1.2.0/meshopt_decoder.mjs";</script></head></html>', urls);
