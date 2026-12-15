@@ -18,41 +18,42 @@ function diameterMeters(plot) {
   return Math.hypot(east + west, north + south);
 }
 
-function neighborWeight(position, cell, plotAt, distanceToCorner) {
-  const plot = plotAt(cell.i, cell.j);
+function neighborWeight(plot, { x, z }, distanceToCorner) {
   const range = Math.min(MAX_NEIGHBOR_RANGE_METERS, NEIGHBOR_DIAMETER_FRACTION * diameterMeters(plot));
-  const { x, z } = metersInCell(position, cell.i, cell.j, plotAt);
   return smoothstep(0, range, range - Math.max(distanceToCorner, distanceToPlot(plot, x, z)));
 }
 
 /** Distance to the shared walkable part of a cardinal seam, including narrow gates. */
-function distanceToOpenSeam(plot, neighbor, di, dj, x, z, seams) {
+function distanceToOpenSeam(plot, neighbor, di, dj, x, z, seams, meters) {
   const side = di ? (di < 0 ? 'west' : 'east') : (dj < 0 ? 'north' : 'south');
   const opposite = di ? (di < 0 ? 'east' : 'west') : (dj < 0 ? 'south' : 'north');
-  if (seams[side] >= SKY_HALF_BAND_METERS) return Infinity;
-  if (usesFullEdge(plot, neighbor)) return seams[side];
+  const perpendicular = Math.abs(seams[side]);
+  if (perpendicular >= SKY_HALF_BAND_METERS) return Infinity;
+  if (usesFullEdge(plot, neighbor)) return perpendicular;
   const own = edgesOf(plot), other = edgesOf(neighbor);
   const low = di ? 'north' : 'west', high = di ? 'south' : 'east';
-  const lower = -Math.min(own[low], other[low]), upper = Math.min(own[high], other[high]);
-  const spans = (plot, side) => plot.openings
-    ? plot.openings.filter(opening => opening.side === side).map(opening => opening.span)
-    : [[lower, upper]];
   const transverse = di ? z : x;
+  const shift = transverse - (di ? meters.z : meters.x);
+  const spans = (plot, side, edges) => plot.openings
+    ? plot.openings.filter(opening => opening.side === side).map(opening => opening.span)
+    : [[-edges[low], edges[high]]];
   let nearest = Infinity;
-  for (const [a, b] of spans(plot, side)) for (const [c, d] of spans(neighbor, opposite)) {
-    const min = Math.max(a, c, lower), max = Math.min(b, d, upper);
+  for (const [a, b] of spans(plot, side, own)) for (const [c, d] of spans(neighbor, opposite, other)) {
+    const min = Math.max(a, c + shift, -own[low], -other[low] + shift);
+    const max = Math.min(b, d + shift, own[high], other[high] + shift);
     if (min <= max) nearest = Math.min(nearest, Math.max(0, min - transverse, transverse - max));
   }
-  return Math.hypot(seams[side], nearest);
+  return Math.hypot(perpendicular, nearest);
 }
 
 /** Discovery and departure are the same distance fade, independent of the occupied plot. */
-export function createPortalTransition(plotAt) {
+export function createPortalTransition(plotAt, placement) {
   let previous, from = null, result;
   return position => {
     const crossed = !sameCell(previous, position);
     if (!crossed && previous.u === position.u && previous.v === position.v) return result;
     if (crossed && previous) from = { i: previous.i, j: previous.j };
+    placement?.enter(position);
 
     const { i, j } = position;
     const { x, z } = metersInCell(position, i, j, plotAt);
@@ -65,10 +66,13 @@ export function createPortalTransition(plotAt) {
       const cell = { i: i + di, j: j + dj, visible: true };
       // Unequal plots can project a diagonal footprint far from the corner that connects it.
       const distanceToCorner = di && dj ? Math.hypot(seams[di < 0 ? 'west' : 'east'], seams[dj < 0 ? 'north' : 'south']) : 0;
-      cell.weight = neighborWeight(position, cell, plotAt, distanceToCorner);
+      const neighbor = plotAt(cell.i, cell.j);
+      const meters = placement?.project(position, cell.i, cell.j, { pin: false })
+        ?? metersInCell(position, cell.i, cell.j, plotAt);
+      cell.weight = neighborWeight(neighbor, meters, distanceToCorner);
       if (cell.weight > 0) slots.push(cell);
       if (di && dj) continue;
-      const distance = distanceToOpenSeam(plot, plotAt(cell.i, cell.j), di, dj, x, z, seams);
+      const distance = distanceToOpenSeam(plot, neighbor, di, dj, x, z, seams, meters);
       const isFrom = from && sameCell(from, cell);
       if (distance < SKY_HALF_BAND_METERS && (isFrom || (!skyFrom && distance < skyDistance))) {
         skySlot = cell;
@@ -79,6 +83,10 @@ export function createPortalTransition(plotAt) {
     if (skySlot) {
       skySlot.skyWeight = smoothstep(-SKY_HALF_BAND_METERS, SKY_HALF_BAND_METERS, -skyDistance);
       if (!skySlot.weight) slots.push(skySlot);
+    }
+    if (placement) {
+      for (const cell of slots) placement.project(position, cell.i, cell.j);
+      placement.retain(slots);
     }
     const departing = from && slots.some(slot => sameCell(slot, from));
     previous = { ...position };

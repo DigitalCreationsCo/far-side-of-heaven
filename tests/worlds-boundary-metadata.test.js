@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { advance, createAtlas, metersInCell, toWorldFrame } from '../src/atlas.js';
+import { advance, createAtlas, createCellPlacement, metersInCell, toWorldFrame } from '../src/atlas.js';
 import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
 import { createPortalTransition } from '../src/transitions.js';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
@@ -75,6 +75,64 @@ describe('Vespera shoreline plot', () => {
     const portal = createPortalTransition(plotAt);
     const { slots } = portal({ i: 0, j: 0, u: 1, v: 0.3 }).blend;
     expect(slots.find(slot => slot.i === 1 && slot.j === 0)).toMatchObject({ weight: 0, skyWeight: 0.5 });
+  });
+
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])(
+    'pins approach placement through strafing, crossing, reversal and unload on (%i, %i)',
+    (di, dj) => {
+      const axis = di ? 'z' : 'x', normal = di ? 'x' : 'z';
+      const placement = createCellPlacement(plotAt);
+      const portal = createPortalTransition(plotAt, placement);
+      const at = fraction => ({ i: 0, j: 0, u: di || fraction, v: dj || fraction });
+      const project = (position, i = di, j = dj) => placement.project(position, i, j, { pin: false });
+      const approach = at(0.82);
+      portal(approach);
+      const shown = project(approach);
+      expect(shown[axis]).toBeCloseTo(0.82 * 300);
+      const seam = advance(approach, 8 * dj, 8 * di, plotAt, placement);
+      portal(seam);
+      const preview = project(seam);
+      expect(preview[axis] - shown[axis]).toBeCloseTo(8 * (di || dj));
+
+      const arrived = advance(seam, di, dj, plotAt, placement);
+      const from = project(seam, 0, 0);
+      expect(portal(arrived).departedCell).toEqual({ i: 0, j: 0 });
+      expect(project(arrived)[axis]).toBeCloseTo(preview[axis]);
+      expect(project(arrived, 0, 0)[axis]).toBeCloseTo(from[axis]);
+      expect(project(arrived)[normal] - preview[normal]).toBeCloseTo(di || dj);
+      expect(project(arrived, 0, 0)[normal] - from[normal]).toBeCloseTo(di || dj);
+      expect(placement.delta(seam, arrived)).toEqual({ x: di, z: dj });
+      const reversed = advance(arrived, -di * 2, -dj * 2, plotAt, placement);
+      portal(reversed);
+      expect(project(reversed)[axis]).toBeCloseTo(preview[axis]);
+
+      const far = advance(reversed, -di * 40, -dj * 40, plotAt, placement);
+      expect(portal(far).blend.slots.some(slot => slot.i === di && slot.j === dj)).toBe(false);
+      const later = at(0.2);
+      portal(later);
+      expect(project(later)[axis]).toBeCloseTo(60);
+    },
+  );
+
+  it('enters beyond the short edge without moving the preview or bouncing back to the seam', () => {
+    const placement = createCellPlacement(plotAt);
+    const portal = createPortalTransition(plotAt, placement);
+    const initial = { i: 0, j: 0, u: 1, v: 0.55 };
+    portal(initial);
+    const corner = { ...initial, v: 0.98 };
+    portal(corner);
+    const preview = placement.project(corner, 1, 0);
+    expect(preview.z).toBeGreaterThan(orbit.edges.south);
+    const entered = advance(corner, 1, 0, plotAt, placement);
+    expect(entered.i).toBe(1);
+    expect(entered.v * orbit.edges.south).toBeCloseTo(preview.z);
+    portal(entered);
+    const inward = advance(entered, 0, -1, plotAt, placement);
+    expect(inward).toMatchObject({ i: 1, j: 0 });
+    expect(inward.v * orbit.edges.south).toBeCloseTo(preview.z - 1);
+    const straight = advance(entered, 2, 1e-15, plotAt, placement);
+    expect(straight).toMatchObject({ i: 1, j: 0 });
+    expect(straight.v).toBeCloseTo(entered.v);
   });
 });
 
@@ -169,6 +227,23 @@ describe('Seijaku fence-aligned plot', () => {
     expect(after.z - before.z).toBeCloseTo(0.2);
     expect(advance(entered, 0, -0.2, plotAt).v).toBeCloseTo(start.v);
     expect(advance({ ...entered, u: 0 }, 0, -0.2, plotAt)).toEqual({ ...entered, u: 0, v: -1 });
+  });
+
+  it('uses the same authored gate during a placed round trip and still blocks the wall', () => {
+    const placement = createCellPlacement(plotAt);
+    const portal = createPortalTransition(plotAt, placement);
+    const gate = { i: 0, j: 0, u: -1.75 / plot.edges.west, v: 1 };
+    const wall = { ...gate, u: 0.5 };
+    portal(wall);
+    expect(advance(wall, 0, 0.2, plotAt, placement)).toEqual(wall);
+    portal(gate);
+    const entered = advance(gate, 0, 0.2, plotAt, placement);
+    expect(entered).toMatchObject({ i: 0, j: 1 });
+    portal(entered);
+    expect(placement.project(entered, 0, 0).x).toBeCloseTo(-1.75);
+    const back = advance(entered, 0, -0.4, plotAt, placement);
+    expect(back).toMatchObject({ i: 0, j: 0 });
+    expect(back.u).toBeCloseTo(gate.u);
   });
 });
 

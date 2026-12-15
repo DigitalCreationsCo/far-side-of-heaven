@@ -31,12 +31,19 @@ describe('player state persistence', () => {
     writePlayerState(storage, 'pose', state);
     expect(readPlayerState(storage, 'pose')).toEqual(state);
 
-    writePlayerState(storage, 'bad-position', { ...state, position: { i: 0, j: 0, u: 2, v: 0 } });
+    writePlayerState(storage, 'bad-position', { ...state, position: { i: 0, j: 0, u: Infinity, v: 0 } });
     expect(readPlayerState(storage, 'bad-position')).toBeNull();
     writePlayerState(storage, 'bad-number', { ...state, heading: NaN });
     expect(readPlayerState(storage, 'bad-number')).toBeNull();
     storage.setItem('old', JSON.stringify({ version: 0, position: state.position, heading: 0, pitch: 0, lift: 0 }));
     expect(readPlayerState(storage, 'old')).toBeNull();
+  });
+
+  it('restores a continuous entry just outside a shorter edge', () => {
+    const storage = memoryStorage();
+    const state = { position: { i: 1, j: 0, u: -0.9, v: 1.15 }, heading: 0, pitch: 0, lift: 0 };
+    writePlayerState(storage, 'pose', state);
+    expect(readPlayerState(storage, 'pose')).toEqual(state);
   });
 
   it('rejects invalid writes and survives storage failures', () => {

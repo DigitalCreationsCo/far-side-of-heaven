@@ -10,7 +10,7 @@ const PLAYER_STATE_VERSION = 1;
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const validPosition = position => position && Number.isInteger(position.i) && Number.isInteger(position.j)
-  && finite(position.u) && finite(position.v) && Math.abs(position.u) <= 1 && Math.abs(position.v) <= 1;
+  && finite(position.u) && finite(position.v);
 
 /** Reads a prior location. Storage failures are deliberately non-fatal. */
 export function readPlayerState(storage, key) {
@@ -38,7 +38,7 @@ export function writePlayerState(storage, key, state) {
   } catch { /* Storage can be disabled or full. */ }
 }
 
-export function createPlayer(canvas, halfSizeAt, start = {}) {
+export function createPlayer(canvas, plotAt, start = {}, placement) {
   const state = {
     position: { i: 0, j: 0, u: 0, v: 0, ...start.position },
     heading: start.heading ?? 0, pitch: start.pitch ?? 0, lift: start.lift ?? 0, speed: 0,
@@ -107,7 +107,7 @@ export function createPlayer(canvas, halfSizeAt, start = {}) {
     // Heading 0 faces -z (north); +x is east.
     const stepX = ((-sin * forward + cos * strafe) / length) * speed * dt;
     const stepZ = ((-cos * forward - sin * strafe) / length) * speed * dt;
-    if (stepX || stepZ) state.position = advance(state.position, stepX, stepZ, halfSizeAt);
+    if (stepX || stepZ) state.position = advance(state.position, stepX, stepZ, plotAt, placement);
     state.speed = dt > 0 ? Math.hypot(stepX, stepZ) / dt : 0;
     state.lift = Math.max(LIFT_MIN, state.lift + (pressed('KeyE', 'Space') - pressed('KeyQ')) * LIFT_SPEED * (speed / WALK_SPEED) * dt);
     return state;

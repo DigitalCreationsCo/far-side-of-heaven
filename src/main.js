@@ -1,7 +1,7 @@
 // One renderer, one camera pose, one animation loop for every world.
 import * as THREE from '../vendor/three/three.module.js';
 import { APP_NAME } from './app-name.js';
-import { createAtlas, metersInCell } from './atlas.js';
+import { createAtlas, createCellPlacement } from './atlas.js';
 import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds.js';
 import { createCompositor } from './compositor.js';
 import { createAssetPrefetchPlan, createStreamingPlan } from './streaming.js';
@@ -43,9 +43,10 @@ async function start() {
   // Adapter-declared boundary plots are authoritative. Movement, streaming and
   // visual transitions all measure distances against those rectangle/circle edges.
   const plotAt = (i, j) => atlas.worldAt(i, j).plot ?? atlas.worldAt(i, j).halfSize;
-  const plan = createStreamingPlan(atlas);
-  const assetPrefetchPlan = createAssetPrefetchPlan(atlas);
-  const portalTransition = createPortalTransition(plotAt);
+  const placement = createCellPlacement(plotAt);
+  const plan = createStreamingPlan(atlas, { placement });
+  const assetPrefetchPlan = createAssetPrefetchPlan(atlas, { placement });
+  const portalTransition = createPortalTransition(plotAt, placement);
   const playerStorage = (() => { try { return window.localStorage; } catch { return null; } })();
   // Keep the original storage namespace so the rename does not reset saved positions.
   const playerStateKey = `colonies:player:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`
@@ -91,7 +92,7 @@ async function start() {
     },
     heading: number('heading', savedPlayer?.heading ?? 0), pitch: number('pitch', savedPlayer?.pitch ?? 0),
     lift: number('lift', savedPlayer?.lift ?? 0),
-  });
+  }, placement);
 
   let resizeVersion = 0;
   function resize() {
@@ -174,13 +175,13 @@ async function start() {
     const manifestCurrent = atlas.worldAt(position.i, position.j);
     const worldCurrent = host.worlds.get(manifestCurrent.id);
     const currentFrame = cellCameraFrame(manifestCurrent, worldCurrent,
-      metersInCell(position, position.i, position.j, plotAt), heading);
+      placement.project(position, position.i, position.j), heading);
     if (worldCurrent?.status === 'ready') groundMeters = followGround(groundMeters, currentFrame, worldCurrent.instance, dt);
     const eyeGround = groundMeters ?? 0;
 
     const drawCell = cell => {
       const manifest = atlas.worldAt(cell.i, cell.j), world = host.worlds.get(manifest.id);
-      const meters = metersInCell(position, cell.i, cell.j, plotAt);
+      const meters = placement.project(position, cell.i, cell.j);
       const keyLayer = layerKey(cell, manifest.id);
       const runtime = layerStates.get(keyLayer) ?? {};
       const isCurrent = cell.i === position.i && cell.j === position.j;

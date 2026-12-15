@@ -50,12 +50,14 @@ const directions = {
   west: [-1, 0], east: [1, 0], north: [0, -1], south: [0, 1],
 };
 
-function createDirectionalTracker(atlas) {
+function createDirectionalTracker(atlas, placement) {
   const plotAt = (i, j) => plotOfWorld(atlas.worldAt(i, j));
   let previous = null;
   let motionEstablished = false;
   return position => {
-    const velocity = previous ? movementDelta(previous, position, plotAt) : { x: 0, z: 0 };
+    const velocity = previous
+      ? (placement ? placement.delta(previous, position) : movementDelta(previous, position, plotAt))
+      : { x: 0, z: 0 };
     // A stationary first frame after spawning does not tell us which edge is behind the player.
     // Keep proximity-based prefetching until real translation establishes a direction; after that,
     // standing still no longer keeps speculative worlds alive.
@@ -97,8 +99,8 @@ function directionalCandidates(atlas, position, depths, movement) {
  * positional preload candidate. main.js further rasterizes at most two layers, so cheap residency
  * does not imply a full-scene render every frame.
  */
-export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WORLDS } = {}) {
-  const movement = createDirectionalTracker(atlas);
+export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WORLDS, placement } = {}) {
+  const movement = createDirectionalTracker(atlas, placement);
   return function plan(position, blend, rasterNeighbor, departingOutsideRange) {
     const { i, j } = position;
     const current = atlas.worldAt(i, j);
@@ -131,8 +133,8 @@ export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WO
  * declared large assets. Once scene construction starts those bytes are needed rather than
  * speculative, so in-flight prefetches continue and the worker deduplicates adapter requests.
  */
-export function createAssetPrefetchPlan(atlas, { maxPrefetchWorlds = MAX_ASSET_PREFETCH_WORLDS } = {}) {
-  const movement = createDirectionalTracker(atlas);
+export function createAssetPrefetchPlan(atlas, { maxPrefetchWorlds = MAX_ASSET_PREFETCH_WORLDS, placement } = {}) {
+  const movement = createDirectionalTracker(atlas, placement);
   return function prefetchPlan(position) {
     const current = atlas.worldAt(position.i, position.j);
     const movementSample = movement(position);

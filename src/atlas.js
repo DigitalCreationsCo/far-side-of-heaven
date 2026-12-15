@@ -108,17 +108,18 @@ function mapAlongEdge(transverse, crossesX, from, to) {
 }
 
 /** Moves by a step in metres, preserving physical overshoot across each crossed cardinal edge. */
-export function advance(position, stepXMeters, stepZMeters, plotAt) {
+export function advance(position, stepXMeters, stepZMeters, plotAt, placement) {
   let { i, j } = position;
   let plot = plotAt(i, j), edges = edgesOf(plot);
   let { x, z } = metersFromNormalised(position.u, position.v, plot);
   let dx = stepXMeters, dz = stepZMeters;
 
   for (let guard = 0; guard < 64; guard++) {
-    const edgeX = dx > 0 ? edges.east : -edges.west;
-    const edgeZ = dz > 0 ? edges.south : -edges.north;
-    const hitX = dx ? Math.max(0, (edgeX - x) / dx) : Infinity;
-    const hitZ = dz ? Math.max(0, (edgeZ - z) / dz) : Infinity;
+    // An unequal-edge entry can land beyond an adjacent edge. Do not snap back to it.
+    const edgeX = dx > 0 ? Math.max(x, edges.east) : Math.min(x, -edges.west);
+    const edgeZ = dz > 0 ? Math.max(z, edges.south) : Math.min(z, -edges.north);
+    const hitX = Math.abs(dx) > 1e-9 ? Math.max(0, (edgeX - x) / dx) : Infinity;
+    const hitZ = Math.abs(dz) > 1e-9 ? Math.max(0, (edgeZ - z) / dz) : Infinity;
     const hit = Math.min(hitX, hitZ);
     if (hit >= 1) {
       x += dx;
@@ -135,29 +136,100 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
     dz *= 1 - hit;
     const nextPlot = plotAt(i + di, j + dj), nextEdges = edgesOf(nextPlot);
     const transverse = crossesX ? z : x;
-    let mapped = transverse;
+    let entry;
     if (usesFullEdge(plot, nextPlot)) {
-      mapped = mapAlongEdge(transverse, crossesX, edges, nextEdges);
+      if (placement) {
+        const point = { i, j, ...normalisedFromMeters(x, z, plot) };
+        entry = placement.project(point, i + di, j + dj);
+      } else {
+        const mapped = mapAlongEdge(transverse, crossesX, edges, nextEdges);
+        entry = crossesX ? { z: mapped } : { x: mapped };
+      }
     } else {
       const exitSide = crossesX ? (di > 0 ? 'east' : 'west') : (dj > 0 ? 'south' : 'north');
       const entrySide = crossesX ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
+      const point = { i, j, ...normalisedFromMeters(x, z, plot) };
+      entry = placement?.project(point, i + di, j + dj, { pin: false }) ?? (crossesX ? { z } : { x });
+      const entering = crossesX ? entry.z : entry.x;
       const overlaps = crossesX
-        ? z >= -nextEdges.north && z <= nextEdges.south
-        : x >= -nextEdges.west && x <= nextEdges.east;
-      if (!overlaps || !seamIsOpen(plot, exitSide, transverse) || !seamIsOpen(nextPlot, entrySide, transverse)) {
+        ? entering >= -nextEdges.north && entering <= nextEdges.south
+        : entering >= -nextEdges.west && entering <= nextEdges.east;
+      if (!overlaps || !seamIsOpen(plot, exitSide, transverse) || !seamIsOpen(nextPlot, entrySide, entering)) {
         if (crossesX) dx = 0;
         else dz = 0;
         continue;
       }
+      placement?.project(point, i + di, j + dj);
     }
     i += di;
     j += dj;
     plot = nextPlot;
     edges = nextEdges;
-    x = crossesX ? (di > 0 ? -edges.west : edges.east) : mapped;
-    z = crossesX ? mapped : (dj > 0 ? -edges.north : edges.south);
+    x = entry.x ?? (di > 0 ? -edges.west : edges.east);
+    z = entry.z ?? (dj > 0 ? -edges.north : edges.south);
+    placement?.enter({ i, j, ...normalisedFromMeters(x, z, plot) });
   }
   return { i, j, ...normalisedFromMeters(x, z, plot) };
+}
+
+/** Local, per-cell translations retained while a cell can contribute to the view. */
+export function createCellPlacement(plotAt) {
+  const key = (i, j) => `${i},${j}`;
+  const origins = new Map();
+  let current;
+
+  function originAt(position, i, j) {
+    const cell = key(i, j);
+    const pinned = origins.get(cell);
+    if (pinned) return pinned;
+    const source = plotAt(position.i, position.j), destination = plotAt(i, j);
+    const camera = metersFromNormalised(position.u, position.v, source);
+    const local = metersInCell(position, i, j, plotAt);
+    const di = i - position.i, dj = j - position.j;
+    if (Math.abs(di) + Math.abs(dj) === 1 && usesFullEdge(source, destination)) {
+      const axis = di ? 'z' : 'x';
+      local[axis] = mapAlongEdge(camera[axis], Boolean(di), edgesOf(source), edgesOf(destination));
+    }
+    return { x: current.origin.x + camera.x - local.x, z: current.origin.z + camera.z - local.z };
+  }
+
+  function enter(position) {
+    const cell = key(position.i, position.j);
+    if (current?.key === cell) return;
+    const origin = origins.get(cell);
+    if (!origin) origins.clear(); // A spawn or debug teleport has no adjoining placement.
+    current = { key: cell, origin: origin ?? { x: 0, z: 0 } };
+    origins.set(cell, current.origin);
+  }
+
+  function project(position, i, j, { pin = true } = {}) {
+    if (current?.key !== key(position.i, position.j)) enter(position);
+    const origin = originAt(position, i, j);
+    if (pin) origins.set(key(i, j), origin);
+    const camera = metersFromNormalised(position.u, position.v, plotAt(position.i, position.j));
+    return { x: current.origin.x - origin.x + camera.x, z: current.origin.z - origin.z + camera.z };
+  }
+
+  function retain(slots) {
+    const active = new Set(slots.map(({ i, j }) => key(i, j)));
+    for (const cell of origins.keys()) if (!active.has(cell)) origins.delete(cell);
+    // Rebase together; long walks cannot accumulate large camera coordinates.
+    const { x, z } = current.origin;
+    if (x || z) {
+      for (const [cell, origin] of origins) origins.set(cell, { x: origin.x - x, z: origin.z - z });
+      current.origin = origins.get(current.key);
+    }
+  }
+
+  function delta(before, after) {
+    const from = origins.get(key(before.i, before.j)), to = origins.get(key(after.i, after.j));
+    if (!from || !to) return movementDelta(before, after, plotAt);
+    const a = metersFromNormalised(before.u, before.v, plotAt(before.i, before.j));
+    const b = metersFromNormalised(after.u, after.v, plotAt(after.i, after.j));
+    return { x: to.x - from.x + b.x - a.x, z: to.z - from.z + b.z - a.z };
+  }
+
+  return { enter, project, retain, delta };
 }
 
 /**
