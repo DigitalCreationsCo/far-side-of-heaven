@@ -2,7 +2,7 @@
 // worlds blend at their borders. No three.js and no DOM, so every rule here is unit-tested.
 
 import {
-  bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters, seamIsOpen,
+  bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters, seamIsOpen, usesFullEdge,
 } from './boundaries.js';
 
 export const BAND_METERS = 24;          // generic atlas default; the host supplies its padded edge width
@@ -101,11 +101,13 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
   return { worldAt, worlds: worldsSorted, matching };
 }
 
-/**
- * Moves the player by a step in metres. Positions are stored as a cell plus normalised coordinates
- * (u, v) in [-1, 1], so worlds of different sizes still meet edge to edge: crossing u = 1 enters the
- * eastern neighbour at u = -1, and the distance walked past the border carries over in metres.
- */
+// Pair both halves of the seam about the plot origin, keeping the centre and both corners aligned.
+function mapAlongEdge(transverse, crossesX, from, to) {
+  const side = crossesX ? (transverse < 0 ? 'north' : 'south') : (transverse < 0 ? 'west' : 'east');
+  return transverse / from[side] * to[side];
+}
+
+/** Moves by a step in metres, preserving physical overshoot across each crossed cardinal edge. */
 export function advance(position, stepXMeters, stepZMeters, plotAt) {
   let { i, j } = position;
   let plot = plotAt(i, j), edges = edgesOf(plot);
@@ -124,8 +126,7 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
       break;
     }
 
-    // Resolve the first edge along the step, not X first. Preserve transverse metres only
-    // where both plots share the seam; otherwise slide along the edge instead of skipping cells.
+    // Resolve the first edge along the step; a mismatched span must not redirect the crossing.
     const crossesX = hitX <= hitZ;
     const di = crossesX ? Math.sign(dx) : 0, dj = crossesX ? 0 : Math.sign(dz);
     x = crossesX ? edgeX : x + dx * hit;
@@ -133,35 +134,41 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
     dx *= 1 - hit;
     dz *= 1 - hit;
     const nextPlot = plotAt(i + di, j + dj), nextEdges = edgesOf(nextPlot);
-    const overlaps = crossesX
-      ? z >= -nextEdges.north && z <= nextEdges.south
-      : x >= -nextEdges.west && x <= nextEdges.east;
-    const exitSide = crossesX ? (di > 0 ? 'east' : 'west') : (dj > 0 ? 'south' : 'north');
-    const entrySide = crossesX ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
     const transverse = crossesX ? z : x;
-    if (!overlaps || !seamIsOpen(plot, exitSide, transverse) || !seamIsOpen(nextPlot, entrySide, transverse)) {
-      if (crossesX) dx = 0;
-      else dz = 0;
-      continue;
+    let mapped = transverse;
+    if (usesFullEdge(plot, nextPlot)) {
+      mapped = mapAlongEdge(transverse, crossesX, edges, nextEdges);
+    } else {
+      const exitSide = crossesX ? (di > 0 ? 'east' : 'west') : (dj > 0 ? 'south' : 'north');
+      const entrySide = crossesX ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
+      const overlaps = crossesX
+        ? z >= -nextEdges.north && z <= nextEdges.south
+        : x >= -nextEdges.west && x <= nextEdges.east;
+      if (!overlaps || !seamIsOpen(plot, exitSide, transverse) || !seamIsOpen(nextPlot, entrySide, transverse)) {
+        if (crossesX) dx = 0;
+        else dz = 0;
+        continue;
+      }
     }
     i += di;
     j += dj;
     plot = nextPlot;
     edges = nextEdges;
-    if (crossesX) x = di > 0 ? -edges.west : edges.east;
-    else z = dj > 0 ? -edges.north : edges.south;
+    x = crossesX ? (di > 0 ? -edges.west : edges.east) : mapped;
+    z = crossesX ? mapped : (dj > 0 ? -edges.north : edges.south);
   }
   return { i, j, ...normalisedFromMeters(x, z, plot) };
 }
 
 /**
  * Player position in metres inside any cell near the player's own, measured from that cell's centre.
- * Inside the cell the mapping is proportional; beyond its edge the overshoot is measured with the
- * player's current world, so both worlds agree on how far the border is.
+ * Cardinal previews use the same transverse mapping as movement, so their camera is already at
+ * the entry point. Distance perpendicular to the seam stays in metres.
  */
 export function metersInCell(position, i, j, plotAt) {
   const plotOwn = plotAt(position.i, position.j);
   const own = metersFromNormalised(position.u, position.v, plotOwn);
+  const di = i - position.i, dj = j - position.j;
 
   // Adjacent centres are separated by the first cell's outer edge plus the
   // second cell's matching inner edge. Sum those gaps so asymmetric plots meet cleanly.
@@ -190,10 +197,18 @@ export function metersInCell(position, i, j, plotAt) {
     return offset;
   };
 
-  return {
+  const mapped = {
     x: own.x - offsetX(position.i, i, j),
     z: own.z - offsetZ(position.j, j, i),
   };
+  if (Math.abs(di) + Math.abs(dj) === 1) {
+    const neighbor = plotAt(i, j);
+    if (usesFullEdge(plotOwn, neighbor)) {
+      const axis = di ? 'z' : 'x';
+      mapped[axis] = mapAlongEdge(own[axis], Boolean(di), edgesOf(plotOwn), edgesOf(neighbor));
+    }
+  }
+  return mapped;
 }
 
 /**

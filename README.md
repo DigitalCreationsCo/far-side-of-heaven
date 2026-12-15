@@ -23,6 +23,7 @@ URL options:
 - `?seed=<n>` reshuffles the map;
 - `?scale=0.5` applies an additional manual resolution multiplier;
 - `?debug=1` or `?metrics=1` opens the performance HUD initially;
+- `?trace=movement` logs the source and destination cell and coordinates at crossings;
 - `?quality=high|balanced|low|critical` locks adaptive quality for profiling.
 
 ## Worlds
@@ -100,8 +101,8 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
 - **Authored boundaries** (`src/boundaries.js`). Every `world.js` exports a rect/circle boundary and
   plot frame in scene units. Movement distances, edge fades, portal clipping, streaming radii, and
   validation use those authored boundaries rather than fixed square guesses.
-  Where two edges differ in length, walk along the border into their shared span to cross without
-  a sideways jump. Vespera starts on its east promenade and uses the measured shoreline envelope.
+  Open edges connect end to end to their cardinal neighbours, even when their lengths differ.
+  Vespera starts on its east promenade and uses the measured shoreline envelope.
 - **Directional streaming** (`src/streaming.js`). Large declared assets are worker-fetched in an outer
   positional ring; world construction begins in an inner ring with enough lead time to hide loading.
   Up to three worlds may be resident: current, the visible departure or strongest neighbour, and

@@ -106,10 +106,10 @@ diagonal neighbour, distance to the relevant grid corner also bounds the fade so
 don't expose remote corners. Once the old layer is out of range, the host releases it unless another
 cell still needs the same world instance.
 
-Movement resolves the first seam hit by the step. Where two grid edges overlap, distance along
-the seam carries through in metres. Outside that overlap, the seam blocks the crossing and the
-player can slide along it instead of skipping into a third cell. This does not add wall or prop
-collision inside a plot.
+Movement resolves the first seam hit by the step. Open edges connect along their full length:
+crossing preserves the normalized position along the edge, even when the plots differ in size, and
+preserves the step's remaining distance in metres. The neighbour camera uses the same edge mapping
+before and after crossing. Diagonal plots do not create separate movement portals.
 
 Vespera uses a rectangular envelope of its irregular shoreline rather than a circle around the
 canal. The envelope includes the headlands without padding the north and south ends to match the
@@ -124,15 +124,17 @@ world is the only visible layer. The adapter must make custom material shaders h
 clipping planes; the sky is still backdrop, not material geometry. To seal movement edges separately,
 set `openings` to a list of `{ side, span: [min, max] }` entries. Measure the span in metres from the
 plot origin along the edge (x for north/south, z for east/west). Omit `openings` for free edges;
-use `[]` to seal all edges. A crossing must satisfy both plots' openings.
+use `[]` to seal all edges. If either plot declares openings, crossings preserve transverse metres
+and must be within both plots' edge spans and satisfy any authored openings on both sides. This
+does not add wall or prop collision inside a plot.
 
 Seijaku's 29.68 m by 58.68 m footprint ends at the outer wall trim. Only the south front gate
 admits crossings. The decorative lawn and the part of the gate eave beyond the wall do not draw.
 
 If the atlas has worlds without `openings`, it reserves odd rows and columns for those worlds.
 This keeps a connected network of open seams and places an open world beside each gated plot.
-Crossings still require overlapping edge spans. A filter containing only walled worlds has no
-guaranteed route; visual clipping alone does not make a world walled.
+A filter containing only walled worlds has no guaranteed route; visual clipping alone does not
+make a world walled.
 
 The host may fetch or construct a neighbouring world before the fade starts. The neighbour is an
 impostor until occupied, and starts a 250 ms reveal from its first presentable raster. Crossing
@@ -152,8 +154,9 @@ Material geometry is portal-accurate by default:
    opacity still follows the cell's fade, so a partially faded wall only partially occludes.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
    from material coverage. The sky blend spans 10 m on each side of a traversable seam, with equal
-   sky weights at the crossing. It uses distance to the shared walkable span, not the geometry
-   discovery fade. At corners the most recently crossed seam stays paired until you leave its band.
+   sky weights at the crossing. It uses distance to the full open edge or the authored opening,
+   not the geometry discovery fade. At corners the most recently crossed seam stays paired until
+   you leave its band.
 5. Outside-only material is an exterior fallback, not sky. Only the occupied cell can fill gaps
    behind valid portal geometry with that material. At the crossing, the old exterior ground
    disappears even if the old in-bound geometry and sky are still fading.

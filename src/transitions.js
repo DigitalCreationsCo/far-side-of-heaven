@@ -1,5 +1,5 @@
 import { EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
-import { distancesToCellSeams, distanceToPlot, edgesOf } from './boundaries.js';
+import { distancesToCellSeams, distanceToPlot, edgesOf, usesFullEdge } from './boundaries.js';
 
 const REVEAL_SECONDS = 0.25;
 const MAX_NEIGHBOR_RANGE_METERS = 30;
@@ -30,6 +30,7 @@ function distanceToOpenSeam(plot, neighbor, di, dj, x, z, seams) {
   const side = di ? (di < 0 ? 'west' : 'east') : (dj < 0 ? 'north' : 'south');
   const opposite = di ? (di < 0 ? 'east' : 'west') : (dj < 0 ? 'south' : 'north');
   if (seams[side] >= SKY_HALF_BAND_METERS) return Infinity;
+  if (usesFullEdge(plot, neighbor)) return seams[side];
   const own = edgesOf(plot), other = edgesOf(neighbor);
   const low = di ? 'north' : 'west', high = di ? 'south' : 'east';
   const lower = -Math.min(own[low], other[low]), upper = Math.min(own[high], other[high]);

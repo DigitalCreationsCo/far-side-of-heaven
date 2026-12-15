@@ -25,7 +25,8 @@ async function start() {
   const query = new URLSearchParams(location.search);
   const urlWorlds = new URL('../worlds/', import.meta.url);
   const number = (name, fallback) => (query.has(name) && Number.isFinite(Number(query.get(name))) ? Number(query.get(name)) : fallback);
-  const tracePerformance = (query.get('trace') ?? '').split(',').includes('perf');
+  const traces = new Set((query.get('trace') ?? '').split(','));
+  const tracePerformance = traces.has('perf');
 
   const idsOnly = query.get('worlds')?.split(',').filter(Boolean);   // ?worlds=a,b limits the map, for debugging
   const manifestsRegistered = (await fetchManifests(urlWorlds)).filter(manifest => !idsOnly || idsOnly.includes(manifest.id));
@@ -120,7 +121,14 @@ async function start() {
     const dt = Math.min(FRAME_SECONDS_MAX, Math.max(0, (now - previous) / 1000));
     previous = now; time += dt;
     frameInfo.fps += ((dt > 0 ? 1 / dt : 0) - frameInfo.fps) * 0.05;
+    const previousPosition = player.state.position;
     const { position, heading, pitch, lift } = player.update(dt);
+    if (traces.has('movement') && (position.i !== previousPosition.i || position.j !== previousPosition.j)) {
+      log('debug', 'atlas crossing', {
+        from: { world: atlas.worldAt(previousPosition.i, previousPosition.j).id, ...previousPosition },
+        to: { world: atlas.worldAt(position.i, position.j).id, ...position },
+      });
+    }
 
     if (now - lastSavedAt >= PLAYER_SAVE_INTERVAL_MS) {
       writePlayerState(playerStorage, playerStateKey, player.state);

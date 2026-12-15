@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { advance, createAtlas, metersInCell, toWorldFrame } from '../src/atlas.js';
 import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
+import { createPortalTransition } from '../src/transitions.js';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
 import { boundary as lanternfallBoundary } from '../worlds/lanternfall/world.js';
 import lanternfallManifest from '../worlds/lanternfall/world.json';
@@ -42,13 +43,26 @@ describe('Vespera shoreline plot', () => {
     },
   );
 
-  it('can slide along a non-overlapping edge and cross without snapping sideways', () => {
-    const start = { i: 0, j: 0, u: 1, v: 350 / city.edges.south };
-    expect(advance(start, 1, 0, plotAt)).toEqual(start);
-    const aligned = advance(start, 0, -60, plotAt);
-    const crossed = advance(aligned, 1, 0, plotAt);
-    expect(crossed).toMatchObject({ i: 1, j: 0 });
-    expect(metersInCell(crossed, 1, 0, plotAt).z).toBeCloseTo(290);
+  it.each([
+    [1, 0, 0.92], [-1, 0, -0.92], [0, 1, -0.92], [0, -1, 0.92], [1, 0, 1],
+  ])('crosses the full cardinal edge (%i, %i) at transverse fraction %f', (di, dj, fraction) => {
+    const start = { i: 0, j: 0, u: di || fraction, v: dj || fraction };
+    const preview = metersInCell(start, di, dj, plotAt);
+    const portal = createPortalTransition(plotAt);
+    expect(portal(start).blend.slots.find(slot => slot.i === di && slot.j === dj)?.skyWeight).toBeCloseTo(0.5);
+    const crossed = advance(start, di, dj, plotAt);
+    expect(crossed).toMatchObject({ i: di, j: dj });
+    expect(di ? crossed.v : crossed.u).toBeCloseTo(fraction);
+    const scene = metersInCell(crossed, di, dj, plotAt);
+    expect(scene.x).toBeCloseTo(preview.x + di);
+    expect(scene.z).toBeCloseTo(preview.z + dj);
+    const departed = metersInCell(crossed, 0, 0, plotAt);
+    const original = metersInCell(start, 0, 0, plotAt);
+    expect(departed.x).toBeCloseTo(original.x + di);
+    expect(departed.z).toBeCloseTo(original.z + dj);
+    const back = advance(crossed, -di * 2, -dj * 2, plotAt);
+    expect(back).toMatchObject({ i: 0, j: 0 });
+    expect(di ? back.v : back.u).toBeCloseTo(fraction);
   });
 });
 

@@ -52,18 +52,21 @@ const directions = {
 
 function createDirectionalTracker(atlas) {
   const plotAt = (i, j) => plotOfWorld(atlas.worldAt(i, j));
-  let globalPrevious = null;
+  let previous = null;
   let motionEstablished = false;
   return position => {
-    const globalNow = metersInCell(position, 0, 0, plotAt);
-    const velocity = globalPrevious === null
-      ? { x: 0, z: 0 }
-      : { x: globalNow.x - globalPrevious.x, z: globalNow.z - globalPrevious.z };
+    let velocity = { x: 0, z: 0 };
+    if (previous) {
+      // Compare in the destination frame so changing edge scale doesn't look like sideways motion.
+      const before = metersInCell(previous, position.i, position.j, plotAt);
+      const after = metersInCell(position, position.i, position.j, plotAt);
+      velocity = { x: after.x - before.x, z: after.z - before.z };
+    }
     // A stationary first frame after spawning does not tell us which edge is behind the player.
     // Keep proximity-based prefetching until real translation establishes a direction; after that,
     // standing still no longer keeps speculative worlds alive.
     if (Math.abs(velocity.x) >= 1e-9 || Math.abs(velocity.z) >= 1e-9) motionEstablished = true;
-    globalPrevious = globalNow;
+    previous = { ...position };
     return { velocity, hasVelocitySample: motionEstablished };
   };
 }

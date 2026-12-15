@@ -224,6 +224,11 @@ export function seamIsOpen(plot, side, transverse) {
     opening.side === side && transverse >= opening.span[0] && transverse <= opening.span[1]);
 }
 
+/** Only unrestricted borders can pair their entire lengths; authored gates stay in metres. */
+export function usesFullEdge(plot, neighbor) {
+  return !plot?.openings && !neighbor?.openings;
+}
+
 /** Shortest ground-plane distance from a metric plot point to the authored footprint. */
 export function distanceToPlot(plot, x, z) {
   if (!plot?.shape) {

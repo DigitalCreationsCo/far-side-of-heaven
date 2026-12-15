@@ -69,6 +69,15 @@ describe('streaming prefetch boundaries', () => {
     expect(walk(-1)).toEqual(['cell:1,0', 'cell:0,0']);
   });
 
+  it('keeps the actual direction of a diagonal step entering a narrower plot', () => {
+    const atlas = { worldAt: (i, j) => ({ id: `${i},${j}`, plot: i === 0 ? 100 : 50 }) };
+    const prefetch = createAssetPrefetchPlan(atlas);
+    const before = { i: 0, j: 1, u: 1, v: 0.8 };
+    prefetch(before);
+    const crossed = advance(before, 1, 1, (i, j) => atlas.worldAt(i, j).plot);
+    expect(prefetch(crossed)).toEqual(['1,2']);
+  });
+
   it('keeps the looked-at neighbour resident over a stronger departure at a corner', () => {
     const { atlas, plotAt } = mapWithPlot(10);
     const departedCell = { i: 0, j: 0 };
