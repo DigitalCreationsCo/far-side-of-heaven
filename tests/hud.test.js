@@ -49,11 +49,9 @@ describe('credits HUD', () => {
     expect(root.querySelector('.hud-button').getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows the visible worlds without source or license and reveals the see-all-credits link', () => {
+  it('shows the visible worlds without source or license', () => {
     const { root, hud } = harness();
     const elementCredits = root.querySelector('.hud-credits');
-    const elementMore = root.querySelector('.hud-credits-more');
-    expect(elementMore.hidden).toBe(true);
 
     hud.showCredits([{ manifest: manifests[0], weight: 1 }]);
     const card = elementCredits.querySelector('.hud-credit');
@@ -63,7 +61,7 @@ describe('credits HUD', () => {
     expect(card.textContent).not.toContain('MIT');
     expect(card.querySelectorAll('a')).toHaveLength(1);
     expect(card.style.opacity).toBe('1');
-    expect(elementMore.hidden).toBe(false);
+    expect(elementCredits.querySelector('button')).toBeNull();
 
     hud.showCredits([{ manifest: manifests[0], weight: 0.1 }, { manifest: manifests[1], weight: 0.5 }]);
     expect(elementCredits.querySelectorAll('.hud-credit')).toHaveLength(2);
@@ -71,13 +69,12 @@ describe('credits HUD', () => {
 
     hud.showCredits([]);
     expect(elementCredits.querySelectorAll('.hud-credit')).toHaveLength(0);
-    expect(elementMore.hidden).toBe(true);
   });
 
-  it('opens the panel from the see-all-credits link and hides the on-screen stack', () => {
+  it('hides the on-screen stack while the panel is open', () => {
     const { root, hud } = harness();
     hud.showCredits([{ manifest: manifests[1], weight: 1 }]);
-    root.querySelector('.hud-credits-more').click();
+    root.querySelector('.hud-button').click();
     expect(root.querySelector('.hud-panel').hidden).toBe(false);
     expect(root.querySelector('.hud-credits').hidden).toBe(true);
 

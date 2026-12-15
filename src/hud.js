@@ -19,16 +19,14 @@ function creditMarkup(manifest) {
   return `<strong>${escapeHtml(manifest.name)}</strong><span>${authorsMarkup(manifest)}${source}${license}</span>`;
 }
 
-/** On-screen entry: just the world and who built it, with the panel one link away. */
+/** On-screen entry: just the world and who built it; the Credits panel carries the rest. */
 function onScreenCreditMarkup(manifest) {
   return `<strong>${escapeHtml(manifest.name)}</strong><span>${authorsMarkup(manifest)}</span>`;
 }
 
 export function createHud(root, manifests) {
   root.innerHTML = `
-    <div class="hud-credits" aria-live="polite">
-      <button class="hud-credits-more" type="button" aria-controls="hud-panel" hidden>See all credits</button>
-    </div>
+    <div class="hud-credits" aria-live="polite"></div>
     <button class="hud-button" type="button" aria-expanded="false" aria-controls="hud-panel">Credits</button>
     <p class="hud-help">Click to look · WASD to walk · Shift to run · E / Q to rise and sink · C for credits · P for performance</p>
     <section class="hud-panel" id="hud-panel" hidden aria-label="Credits">
@@ -39,7 +37,6 @@ export function createHud(root, manifests) {
       <p><small>three.js is used under the MIT license.</small></p>
     </section>`;
   const elementCredits = root.querySelector('.hud-credits'), elementButton = root.querySelector('.hud-button');
-  const elementCreditsMore = root.querySelector('.hud-credits-more');
   const elementPanel = root.querySelector('.hud-panel'), elementHelp = root.querySelector('.hud-help');
   const cards = new Map();
 
@@ -50,7 +47,6 @@ export function createHud(root, manifests) {
     if (open && document.pointerLockElement) document.exitPointerLock();
   }
   elementButton.addEventListener('click', () => togglePanel());
-  elementCreditsMore.addEventListener('click', () => togglePanel(true));
   document.addEventListener('keydown', event => {
     if (event.code === 'KeyC' && !event.metaKey && !event.ctrlKey && !event.altKey) togglePanel();
     if (event.code === 'Escape' && !elementPanel.hidden) togglePanel(false);
@@ -60,7 +56,6 @@ export function createHud(root, manifests) {
   /** @param visible list of { manifest, weight } for the worlds currently on screen */
   function showCredits(visible) {
     const idsVisible = new Set(visible.map(entry => entry.manifest.id));
-    elementCreditsMore.hidden = idsVisible.size === 0;
     for (const [id, card] of cards) if (!idsVisible.has(id)) { card.remove(); cards.delete(id); }
     for (const { manifest, weight } of visible) {
       let card = cards.get(manifest.id);
