@@ -1,7 +1,7 @@
 import {
   bandsOf, distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION, metersFromNormalised,
 } from './boundaries.js';
-import { metersInCell } from './atlas.js';
+import { movementDelta } from './atlas.js';
 
 // Used by older callers that need a small loading margin. Boundary plots are
 // authoritative for runtime movement, transitions and streaming.
@@ -55,13 +55,7 @@ function createDirectionalTracker(atlas) {
   let previous = null;
   let motionEstablished = false;
   return position => {
-    let velocity = { x: 0, z: 0 };
-    if (previous) {
-      // Compare in the destination frame so changing edge scale doesn't look like sideways motion.
-      const before = metersInCell(previous, position.i, position.j, plotAt);
-      const after = metersInCell(position, position.i, position.j, plotAt);
-      velocity = { x: after.x - before.x, z: after.z - before.z };
-    }
+    const velocity = previous ? movementDelta(previous, position, plotAt) : { x: 0, z: 0 };
     // A stationary first frame after spawning does not tell us which edge is behind the player.
     // Keep proximity-based prefetching until real translation establishes a direction; after that,
     // standing still no longer keeps speculative worlds alive.

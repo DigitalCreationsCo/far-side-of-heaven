@@ -102,6 +102,7 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   plot frame in scene units. Movement distances, edge fades, portal clipping, streaming radii, and
   validation use those authored boundaries rather than fixed square guesses.
   Open edges connect end to end to their cardinal neighbours, even when their lengths differ.
+  Nearby scenes stay anchored; the edge mapping applies only when crossing.
   Vespera starts on its east promenade and uses the measured shoreline envelope.
 - **Directional streaming** (`src/streaming.js`). Large declared assets are worker-fetched in an outer
   positional ring; world construction begins in an inner ring with enough lead time to hide loading.

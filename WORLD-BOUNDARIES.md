@@ -108,8 +108,10 @@ cell still needs the same world instance.
 
 Movement resolves the first seam hit by the step. Open edges connect along their full length:
 crossing preserves the normalized position along the edge, even when the plots differ in size, and
-preserves the step's remaining distance in metres. The neighbour camera uses the same edge mapping
-before and after crossing. Diagonal plots do not create separate movement portals.
+preserves the step's remaining distance in metres. That lateral remap happens only on crossing;
+the camera and discovery distances use fixed metric offsets between plots. Strafing does not drag
+a neighbouring world along the edge. On unequal edges the mapped entry can differ from the view
+just before crossing. Diagonal plots do not create separate movement portals.
 
 Vespera uses a rectangular envelope of its irregular shoreline rather than a circle around the
 canal. The envelope includes the headlands without padding the north and south ends to match the

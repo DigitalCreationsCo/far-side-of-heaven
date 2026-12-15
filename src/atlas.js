@@ -162,13 +162,12 @@ export function advance(position, stepXMeters, stepZMeters, plotAt) {
 
 /**
  * Player position in metres inside any cell near the player's own, measured from that cell's centre.
- * Cardinal previews use the same transverse mapping as movement, so their camera is already at
- * the entry point. Distance perpendicular to the seam stays in metres.
+ * Placement is translation only: every camera travels the same metres along both axes.
+ * The lateral remap for unequal edges applies to movement at the crossing, not to scene placement.
  */
 export function metersInCell(position, i, j, plotAt) {
   const plotOwn = plotAt(position.i, position.j);
   const own = metersFromNormalised(position.u, position.v, plotOwn);
-  const di = i - position.i, dj = j - position.j;
 
   // Adjacent centres are separated by the first cell's outer edge plus the
   // second cell's matching inner edge. Sum those gaps so asymmetric plots meet cleanly.
@@ -197,18 +196,25 @@ export function metersInCell(position, i, j, plotAt) {
     return offset;
   };
 
-  const mapped = {
+  return {
     x: own.x - offsetX(position.i, i, j),
     z: own.z - offsetZ(position.j, j, i),
   };
+}
+
+/** Transport the previous sample through an open seam when measuring movement, not parallax. */
+export function movementDelta(before, after, plotAt) {
+  const from = metersInCell(before, after.i, after.j, plotAt);
+  const to = metersInCell(after, after.i, after.j, plotAt);
+  const di = after.i - before.i, dj = after.j - before.j;
   if (Math.abs(di) + Math.abs(dj) === 1) {
-    const neighbor = plotAt(i, j);
-    if (usesFullEdge(plotOwn, neighbor)) {
+    const source = plotAt(before.i, before.j), destination = plotAt(after.i, after.j);
+    if (usesFullEdge(source, destination)) {
       const axis = di ? 'z' : 'x';
-      mapped[axis] = mapAlongEdge(own[axis], Boolean(di), edgesOf(plotOwn), edgesOf(neighbor));
+      from[axis] = mapAlongEdge(from[axis], Boolean(di), edgesOf(source), edgesOf(destination));
     }
   }
-  return mapped;
+  return { x: to.x - from.x, z: to.z - from.z };
 }
 
 /**
