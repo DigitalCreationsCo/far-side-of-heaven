@@ -11,6 +11,10 @@ npm run dev            # python3 static server with caching off, http://127.0.0.
 Click to look, WASD to walk, Shift to run, E / Q to rise and sink, C for credits, **P for the
 performance HUD**.
 
+Credits: while a world is on screen its title and builder sit in the upper right under the Credits
+button, and a **See all credits** link there (or the button, or `C`) opens the Credits panel listing
+every registered world with its source and license.
+
 URL options:
 
 - `?start=<world>` begins in that world;

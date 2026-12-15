@@ -28,7 +28,8 @@ Add `"<your-world>"` to `worlds/registry.json`.
 }
 ```
 
-- `authors` is shown on screen whenever your world is visible and in the Credits panel. It is required.
+- `authors` is shown in the upper right whenever your world is visible (title and builder only) and,
+  with the source and license, in the Credits panel. It is required.
 - `biome` tags influence neighbours: worlds that share tags are placed next to each other more often.
   Reuse existing tags (`forest`, `water`, `city`, `island`, `space`, `house`, `interior`, `storm`, ...).
 - **Scale is normalised.** Everyone walks at 3 m/s with eyes 1.7 m above the ground. Set

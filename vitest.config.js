@@ -17,7 +17,7 @@ export default defineConfig({
         'src/atlas.js', 'src/boundaries.js', 'src/streaming.js', 'src/compositor.js', 'src/transitions.js',
         'src/assets.js', 'src/resources.js', 'src/warmup.js',
         'src/worlds.js', 'src/shared-renderer.js', 'src/host-context.js', 'src/performance.js',
-        'src/metrics.js', 'src/performance-hud.js', 'src/player.js', 'scripts/check-worlds.mjs',
+        'src/metrics.js', 'src/performance-hud.js', 'src/hud.js', 'src/player.js', 'scripts/check-worlds.mjs',
       ],
       reporter: ['text'],
     },
