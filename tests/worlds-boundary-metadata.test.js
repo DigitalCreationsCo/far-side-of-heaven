@@ -2,7 +2,55 @@ import { describe, it, expect, vi } from 'vitest';
 import { advance, createAtlas, metersInCell, toWorldFrame } from '../src/atlas.js';
 import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
+import { boundary as lanternfallBoundary } from '../worlds/lanternfall/world.js';
+import lanternfallManifest from '../worlds/lanternfall/world.json';
 import { boundary as seijakuBoundary, create as createSeijaku } from '../worlds/seijaku/world.js';
+import { boundary as vesperaBoundary } from '../worlds/vespera/world.js';
+import vesperaManifest from '../worlds/vespera/world.json';
+
+describe('Vespera shoreline plot', () => {
+  const city = createBoundaryPlot(vesperaBoundary, vesperaManifest);
+  const orbit = createBoundaryPlot(lanternfallBoundary, lanternfallManifest);
+  const plotAt = (i, j) => i === 0 && j === 0 ? city : orbit;
+
+  it('contains the surveyed headlands without extending the north/south bounds into empty space', () => {
+    for (const [x, z] of [[124.69, 34], [-120.35, 31], [51, -109.33], [6, 105.58]]) {
+      expect(shapeContains(city.shape, x, z), `${x},${z}`).toBe(true);
+    }
+    expect(shapeContains(city.shape, 0, 110)).toBe(false);
+  });
+
+  it('spawns on the east promenade, not the structure over the central canal', () => {
+    const start = { i: 0, j: 0, u: 0, v: 0 };
+    const sceneAt = position => toWorldFrame({
+      origin: city.frame.center, unitsPerMeter: city.frame.unitsPerMeter,
+    }, metersInCell(position, 0, 0, plotAt), 0);
+    expect(sceneAt(start)).toMatchObject({ x: 11, z: -8 });
+    expect(sceneAt(advance(start, 0, -3, plotAt)).z).toBeCloseTo(-8.72);
+  });
+
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])(
+    'crosses and immediately returns at the shared center of seam (%i, %i)',
+    (di, dj) => {
+      const start = { i: 0, j: 0, u: di, v: dj };
+      const entered = advance(start, di, dj, plotAt);
+      expect(entered).toMatchObject({ i: di, j: dj });
+      const back = advance(entered, -di * 1.01, -dj * 1.01, plotAt);
+      expect(back).toMatchObject({ i: 0, j: 0 });
+      expect(back.u).toBeCloseTo(di, 4);
+      expect(back.v).toBeCloseTo(dj, 4);
+    },
+  );
+
+  it('can slide along a non-overlapping edge and cross without snapping sideways', () => {
+    const start = { i: 0, j: 0, u: 1, v: 350 / city.edges.south };
+    expect(advance(start, 1, 0, plotAt)).toEqual(start);
+    const aligned = advance(start, 0, -60, plotAt);
+    const crossed = advance(aligned, 1, 0, plotAt);
+    expect(crossed).toMatchObject({ i: 1, j: 0 });
+    expect(metersInCell(crossed, 1, 0, plotAt).z).toBeCloseTo(290);
+  });
+});
 
 describe('Seijaku fence-aligned plot', () => {
   const plot = createBoundaryPlot(seijakuBoundary, { unitsPerMeter: 1 });

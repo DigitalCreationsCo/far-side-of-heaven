@@ -111,6 +111,12 @@ the seam carries through in metres. Outside that overlap, the seam blocks the cr
 player can slide along it instead of skipping into a third cell. This does not add wall or prop
 collision inside a plot.
 
+Vespera uses a rectangular envelope of its irregular shoreline rather than a circle around the
+canal. The envelope includes the headlands without padding the north and south ends to match the
+city's width. Its plot origin is on the east promenade; the ground bake covers static architecture
+and uses the harbor plane as its minimum height. The straight grid seams still do not trace every
+curve in the shoreline.
+
 ## Hard walls and gates
 
 Set `hardClip: true` on `boundary` to clip the colour image and coverage to `shape`, even when the

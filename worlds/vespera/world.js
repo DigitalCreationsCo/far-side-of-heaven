@@ -5,12 +5,19 @@
 // the scripted flight is gone and the host's camera walks the city instead.
 import * as T from 'three';
 
-const ISLAND_RADIUS = 112, HIGHEST_ROOF = 130, HARBOR_LEVEL = 0;
+const SHORE = { minX: -121, maxX: 125, minZ: -110, maxZ: 106 };
+const HIGHEST_ROOF = 130, HARBOR_LEVEL = 0;
 
-// The floating city's material plot is its circular island. The ocean and sky continue visually
-// beyond it as backdrop, but the island edge is the authoritative walking boundary.
+// Measured from the film's water fan and rock apron. Use the shoreline envelope for grid seams
+// and start on the east promenade instead of the elevated geometry over the canal at (0, 0).
 export const boundary = {
-  shape: { type: 'circle', center: [0, 0], radius: ISLAND_RADIUS },
+  plot: { center: [11, -8] },
+  shape: {
+    type: 'rect',
+    center: [(SHORE.minX + SHORE.maxX) / 2, (SHORE.minZ + SHORE.maxZ) / 2],
+    width: SHORE.maxX - SHORE.minX,
+    depth: SHORE.maxZ - SHORE.minZ,
+  },
 };
 
 // Large byte assets used by the top-level film modules. The host may fetch these in its worker
@@ -87,22 +94,14 @@ export async function create({ renderer, camera, breathe, bakeGround, disposeSce
   ocean(surface); cascades(surface);
   await breathe();
 
-  // The film has no walkable-ground data, so stand on whatever is topmost: streets, decks and roofs.
-  const hidden = world.children.filter(child => child !== blocks && child !== surface && child.visible);
-  for (const child of hidden) child.visible = false;
-  const groundAt = bakeGround(world, {
-    bounds: { minX: -ISLAND_RADIUS, maxX: ISLAND_RADIUS, minZ: -ISLAND_RADIUS, maxZ: ISLAND_RADIUS },
-    top: HIGHEST_ROOF, bottom: -5, resolution: 2048, fallback: HARBOR_LEVEL,
+  // Bake static architecture only; water, cascades and moving traffic are not walking surfaces.
+  const sampleGround = bakeGround(blocks, {
+    bounds: SHORE, top: HIGHEST_ROOF, bottom: HARBOR_LEVEL, resolution: 1024, fallback: HARBOR_LEVEL,
   });
-  for (const child of hidden) child.visible = true;
   camera.far = 1450;
 
   return {
-    groundAt,
-    // The island is the walking plot, but its opaque ocean, cascades and outer foundation are
-    // intentional visual material beyond that circle. Clipping them produces water/island-shaped
-    // holes; leaving them in unclipped coverage preserves correct occlusion of neighbouring skies.
-    coverageClip: false,
+    groundAt: (x, z) => Math.max(HARBOR_LEVEL, sampleGround(x, z)),
     coverageExclude: [dome],
     resize: (width, height) => lens.resize(width, height),
     frame({ time }) {
