@@ -279,7 +279,7 @@ async function start() {
   addEventListener('pagehide', () => writePlayerState(playerStorage, playerStateKey, player.state));
 
   // For previews, tests and debugging from the console.
-  window.geographyOfHeaven = {
+  window.farSideOfHeaven = {
     atlas, host, player, renderer, frameInfo, frame,
     metrics: performanceMetrics, performanceHud, qualityController,
   };

@@ -1,4 +1,4 @@
-# The Geography of Heaven
+# Far Side Of Heaven
 
 One walkable 3D world stitched from three.js worlds made by different people. Walk in any direction and
 the next world is fetched, built, and composited across the border. Each world keeps its own code,
@@ -151,7 +151,7 @@ http://127.0.0.1:5173/?debug=1&quality=balanced
 http://127.0.0.1:5173/?debug=1&quality=critical
 ```
 
-`window.geographyOfHeaven` exposes the atlas, host, player, metrics, and quality controller in the browser
+`window.farSideOfHeaven` exposes the atlas, host, player, metrics, and quality controller in the browser
 console. The HUD's heap row is Chromium's whole-page JS heap, not a per-world or GPU-memory measurement;
 target bytes are the renderer-target estimate to use when comparing raster memory.
 

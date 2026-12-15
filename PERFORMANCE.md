@@ -1,4 +1,4 @@
-# The Geography of Heaven performance model
+# Far Side Of Heaven performance model
 
 The host targets **44 fps on desktop and on recent high-end mobile devices**. That is a 22.7 ms
 whole-frame budget. The compositor is responsible for enforcing that budget because contributors cannot
@@ -110,7 +110,7 @@ The HUD shows:
 - per-cell/per-world status, representation, cached/live state, and draw time.
 
 ```js
-const { host, renderer, metrics, qualityController } = window.geographyOfHeaven;
+const { host, renderer, metrics, qualityController } = window.farSideOfHeaven;
 metrics.snapshot({ host, renderer, quality: qualityController.quality() });
 ```
 returns the same data for console profiling. `renderer.info.autoReset` is disabled and reset once per

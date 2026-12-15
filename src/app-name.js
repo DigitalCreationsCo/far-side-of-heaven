@@ -1,1 +1,1 @@
-export const APP_NAME = 'The Geography of Heaven';
+export const APP_NAME = 'Far Side Of Heaven';
