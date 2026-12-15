@@ -103,6 +103,23 @@ describe('createCompositor drawing state', () => {
     compositor.dispose();
   });
 
+  it('keeps sky opacity separate from geometry, including before the neighbour raster reveals', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    const current = { texture, reveal: 1, weight: 1, i: 0, j: 0 };
+    const neighbor = { texture, reveal: 1, weight: 0.7, opacity: 0.35, i: 1, j: 0 };
+    compositor.draw([current, neighbor], current);
+    const uniforms = renderer.calls[0].material.uniforms;
+    expect(uniforms.skyOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    compositor.draw([current, { ...neighbor, skyWeight: 0.5, revealProgress: 0.5 }], current);
+    expect(uniforms.skyOpacity.value.toArray()).toEqual([0.25, 0.75, 0, 0]);
+    expect(uniforms.opacity.value.toArray()).toEqual([0.35, 1, 0, 0]);
+    compositor.draw([current, { ...neighbor, weight: 0, opacity: 0, skyWeight: 0.25, revealProgress: 1 }], current);
+    expect(uniforms.skyOpacity.value.toArray()).toEqual([0.25, 0.75, 0, 0]);
+    expect(uniforms.opacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    compositor.dispose();
+  });
+
   it('uploads ordered layers, opacities, reveals, previews, and coverage for multi-world compositing', () => {
     const renderer = fakeRenderer();
     const compositor = createCompositor(renderer);

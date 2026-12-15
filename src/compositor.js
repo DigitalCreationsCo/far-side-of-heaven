@@ -1,6 +1,6 @@
 // Composites the offscreen images of up to four neighbouring worlds onto the canvas. Material
 // geometry is depth ordered using per-world coverage masks;
-// sky/backdrop pixels deliberately crossfade globally so atmospheres can envelop the player.
+// sky/backdrop pixels crossfade separately in the walkable seam's sky band.
 import * as THREE from '../vendor/three/three.module.js';
 
 const vertexShader = /* glsl */`
@@ -16,7 +16,7 @@ const fragmentShader = /* glsl */`
   uniform sampler2D map0, map1, map2, map3;
   uniform sampler2D preview0, preview1, preview2, preview3;
   uniform sampler2D coverage0, coverage1, coverage2, coverage3;
-  uniform vec4 reveal, hasPreview, opacity, exteriorOpacity;
+  uniform vec4 reveal, hasPreview, opacity, skyOpacity, exteriorOpacity;
   uniform vec4 unitsPerMeter;
   #include <packing>
 
@@ -37,14 +37,15 @@ const fragmentShader = /* glsl */`
     vec4 inside = step(vec4(0.75), mask);
     vec4 empty = 1.0 - step(vec4(0.25), mask);
 
-    // Backdrops intentionally ignore layering. Their opacity-weighted average lets the next
-    // world's sky fill the entire sky dome while geometry still appears only across its boundary.
+    // Sky opacity is independent of the material reveal distance and depth order.
     vec3 skySum = vec3(0.0);
     float skyTotal = 0.0;
-    vec4 skyWeights = empty * opacity;
+    vec4 skyWeights = empty * skyOpacity;
     skySum = color0 * skyWeights.x + color1 * skyWeights.y + color2 * skyWeights.z + color3 * skyWeights.w;
     skyTotal = dot(skyWeights, vec4(1.0));
-    vec3 color = (skySum + haze * max(0.0, 1.0 - skyTotal)) / max(1.0, skyTotal);
+    // If geometry masks one of the skies, use the other instead of mixing in artificial haze.
+    float skyReveal = min(1.0, dot(skyOpacity, vec4(1.0)));
+    vec3 color = skyTotal > 0.0 ? mix(haze, skySum / skyTotal, skyReveal) : haze;
 
     // Only the occupied cell can fill gaps with exterior scenery. At the seam that permission
     // transfers immediately, even though the departing cell can still fade behind its own portal.
@@ -74,6 +75,7 @@ const fragmentShader = /* glsl */`
 
 const sameCell = (a, b) => Boolean(a && b && a.i === b.i && a.j === b.j);
 const opacityOf = slot => slot?.opacity ?? slot?.weight ?? 0;
+const skyShareOf = slot => (slot?.skyWeight ?? 0) * (slot?.revealProgress ?? 0);
 
 /**
  * Returns the bottom-to-top tie order for equal-depth pixels: diagonals, cardinal neighbours,
@@ -87,7 +89,7 @@ export function orderSlotsForCompositing(slots, currentCell) {
   };
   return slots
     .map((slot, slotIndex) => ({ slot, slotIndex }))
-    .filter(entry => entry.slot?.weight > 0)
+    .filter(({ slot }) => slot && (slot.weight > 0 || slot.skyWeight > 0))
     .sort((a, b) => {
       const roleDifference = role(a.slot) - role(b.slot);
       if (roleDifference) return roleDifference;
@@ -112,6 +114,7 @@ export function createCompositor(renderer) {
     coverage2: { value: textureCoverageOpaque }, coverage3: { value: textureCoverageOpaque },
     hasPreview: { value: new THREE.Vector4() },
     reveal: { value: new THREE.Vector4() }, opacity: { value: new THREE.Vector4() },
+    skyOpacity: { value: new THREE.Vector4() },
     exteriorOpacity: { value: new THREE.Vector4() },
     unitsPerMeter: { value: new THREE.Vector4(1, 1, 1, 1) },
   };
@@ -151,13 +154,14 @@ export function createCompositor(renderer) {
    * @param currentCell { i, j } of the player's cell; only this cell may fill exterior gaps
    */
   function draw(slots, currentCell) {
-    const visible = slots.filter(slot => opacityOf(slot) > 0);
+    const visible = slots.filter(slot => opacityOf(slot) > 0 || skyShareOf(slot) > 0);
     if (visible.length === 1 && opacityOf(visible[0]) === 1 && sameCell(visible[0], currentCell)) {
       const slot = visible[0];
       if (slot?.texture && slot.reveal === 1) return blit(slot.texture, null);
       if (slot?.preview && !slot.texture) return blit(slot.preview, null);
     }
     const ordered = orderSlotsForCompositing(visible, currentCell).slice(0, 4);
+    const neighborSky = ordered.reduce((sum, slot) => sum + skyShareOf(slot), 0);
     quad.material = material;
     for (let k = 0; k < 4; k++) {
       const slot = ordered[k];
@@ -168,6 +172,7 @@ export function createCompositor(renderer) {
       uniforms.reveal.value.setComponent(k, slot?.texture ? slot.reveal : 0);
       const opacity = opacityOf(slot);
       uniforms.opacity.value.setComponent(k, opacity);
+      uniforms.skyOpacity.value.setComponent(k, sameCell(slot, currentCell) ? opacity * (1 - neighborSky) : skyShareOf(slot));
       uniforms.unitsPerMeter.value.setComponent(k, slot?.unitsPerMeter ?? 1);
       uniforms.exteriorOpacity.value.setComponent(k, sameCell(slot, currentCell) ? opacity : 0);
     }

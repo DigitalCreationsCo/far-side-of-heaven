@@ -30,6 +30,8 @@ screen-space or cell-size constants.
    begins fading in as soon as its first usable impostor is ready and fades out over the same
    distance. After departure, the host disposes the world once out of range if no other nearby cell
    needs it. Adapter `dispose()` implementations must release the resources they own.
+4. **Sky band** — a separate 20 m crossfade centered on the traversable seam. It uses the same
+   rasters as geometry, and can show the sky before geometry for a very small neighbour.
 
 The prefetch and build rings are direction-aware. Standing still does not keep every behind-the-player
 world alive outside its distance fade; visible worlds remain resident until their fade is complete.
@@ -39,12 +41,15 @@ world alive outside its distance fade; visible worlds remain resident until thei
 Each frame chooses at most two cell ordinals:
 
 1. the current cell, always;
-2. the strongest neighbour in range, preferring those ahead of the player.
+2. the sky-transition partner while in the sky band; otherwise the strongest neighbour in range,
+   preferring one ahead of the player.
 
 Repeated uses of the same world in different cells are **not** collapsed visually: they are different
 poses of one shared instance and may both be required at a diagonal corner. They share geometry/textures
 but use separate output ordinals. Only the current pose is live. Neighbours use cached,
-view-dependent impostors that refresh on camera motion or staleness, more often near the seam.
+view-dependent impostors at 42–52% of the adaptive frame's width and height. The movement/turn
+refresh interval near the seam is 43–81 ms across tiers, subject to actual frame rate and pose
+change. Stationary views redraw less often. Coverage scales separately to contain the cost.
 When two ordinals share one adapter, the impostor uses the current world's colour scale to avoid
 resizing the shared post-processing pipeline back and forth.
 
@@ -74,8 +79,7 @@ renders for every visible layer. The host reduces that cost by:
 
 - storing depth in the existing coverage texture's RGB channels to compare worlds without an extra target;
 - using a single clipped depth pass for hard-clipped colour scenes;
-- rendering coverage masks at the same reduced resolution as a neighbour, or a lower fraction for the
-  current world;
+- rendering coverage masks at a lower resolution than the colour raster;
 - spacing updates out according to the quality tier;
 - never refreshing coverage independently of the colour image it describes;
 - recapturing coverage when a raster changes camera pose, resolution or cell ordinal; cadence may reuse

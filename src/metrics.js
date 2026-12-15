@@ -31,9 +31,11 @@ export function createPerformanceMetrics({ sampleCount = 360 } = {}) {
     renderer?.info?.reset?.();
   }
 
-  function recordLayer({ id, cellKey, mode, weight, updated = false, drawMs, coverageMs = 0, renderScale = 1, coverageScale = 1 }) {
+  function recordLayer({
+    id, cellKey, mode, weight, skyWeight = 0, updated = false, drawMs, coverageMs = 0, renderScale = 1, coverageScale = 1,
+  }) {
     if (!id) return;
-    const layer = { id, cellKey, mode, weight, updated, drawMs, coverageMs, renderScale, coverageScale };
+    const layer = { id, cellKey, mode, weight, skyWeight, updated, drawMs, coverageMs, renderScale, coverageScale };
     frameLayers.push(layer);
     let stats = worldStats.get(id);
     if (!stats) {

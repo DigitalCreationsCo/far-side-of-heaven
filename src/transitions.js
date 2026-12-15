@@ -4,6 +4,7 @@ import { distancesToCellSeams, distanceToPlot, edgesOf } from './boundaries.js';
 const REVEAL_SECONDS = 0.25;
 const MAX_NEIGHBOR_RANGE_METERS = 30;
 const NEIGHBOR_DIAMETER_FRACTION = 0.8;
+const SKY_HALF_BAND_METERS = 10;
 const EYE_FOLLOW_RATE = 9;
 
 const sameCell = (a, b) => a?.i === b.i && a?.j === b.j;
@@ -24,6 +25,26 @@ function neighborWeight(position, cell, plotAt, distanceToCorner) {
   return smoothstep(0, range, range - Math.max(distanceToCorner, distanceToPlot(plot, x, z)));
 }
 
+/** Distance to the shared walkable part of a cardinal seam, including narrow gates. */
+function distanceToOpenSeam(plot, neighbor, di, dj, x, z, seams) {
+  const side = di ? (di < 0 ? 'west' : 'east') : (dj < 0 ? 'north' : 'south');
+  const opposite = di ? (di < 0 ? 'east' : 'west') : (dj < 0 ? 'south' : 'north');
+  if (seams[side] >= SKY_HALF_BAND_METERS) return Infinity;
+  const own = edgesOf(plot), other = edgesOf(neighbor);
+  const low = di ? 'north' : 'west', high = di ? 'south' : 'east';
+  const lower = -Math.min(own[low], other[low]), upper = Math.min(own[high], other[high]);
+  const spans = (plot, side) => plot.openings
+    ? plot.openings.filter(opening => opening.side === side).map(opening => opening.span)
+    : [[lower, upper]];
+  const transverse = di ? z : x;
+  let nearest = Infinity;
+  for (const [a, b] of spans(plot, side)) for (const [c, d] of spans(neighbor, opposite)) {
+    const min = Math.max(a, c, lower), max = Math.min(b, d, upper);
+    if (min <= max) nearest = Math.min(nearest, Math.max(0, min - transverse, transverse - max));
+  }
+  return Math.hypot(seams[side], nearest);
+}
+
 /** Discovery and departure are the same distance fade, independent of the occupied plot. */
 export function createPortalTransition(plotAt) {
   let previous, from = null, result;
@@ -34,15 +55,29 @@ export function createPortalTransition(plotAt) {
 
     const { i, j } = position;
     const { x, z } = metersInCell(position, i, j, plotAt);
-    const seams = distancesToCellSeams(plotAt(i, j), x, z);
+    const plot = plotAt(i, j);
+    const seams = distancesToCellSeams(plot, x, z);
     const slots = [{ i, j, weight: 1, visible: true }];
+    let skySlot, skyDistance = SKY_HALF_BAND_METERS, skyFrom = false;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       if (!di && !dj) continue;
-      const cell = { i: i + di, j: j + dj };
+      const cell = { i: i + di, j: j + dj, visible: true };
       // Unequal plots can project a diagonal footprint far from the corner that connects it.
       const distanceToCorner = di && dj ? Math.hypot(seams[di < 0 ? 'west' : 'east'], seams[dj < 0 ? 'north' : 'south']) : 0;
-      const weight = neighborWeight(position, cell, plotAt, distanceToCorner);
-      if (weight > 0) slots.push({ ...cell, weight, visible: true });
+      cell.weight = neighborWeight(position, cell, plotAt, distanceToCorner);
+      if (cell.weight > 0) slots.push(cell);
+      if (di && dj) continue;
+      const distance = distanceToOpenSeam(plot, plotAt(cell.i, cell.j), di, dj, x, z, seams);
+      const isFrom = from && sameCell(from, cell);
+      if (distance < SKY_HALF_BAND_METERS && (isFrom || (!skyFrom && distance < skyDistance))) {
+        skySlot = cell;
+        skyDistance = distance;
+        skyFrom = isFrom;
+      }
+    }
+    if (skySlot) {
+      skySlot.skyWeight = smoothstep(-SKY_HALF_BAND_METERS, SKY_HALF_BAND_METERS, -skyDistance);
+      if (!skySlot.weight) slots.push(skySlot);
     }
     const departing = from && slots.some(slot => sameCell(slot, from));
     previous = { ...position };
@@ -56,14 +91,13 @@ export function createPortalTransition(plotAt) {
 }
 
 /** Resident is not visible: start the clock only after this cell has a presentable raster. */
-export function layerOpacity(runtime, { presentable, isCurrent, weight, dt }) {
+export function rasterReveal(runtime, { presentable, dt }) {
   if (!presentable) {
     runtime.revealAge = undefined;
     return 0;
   }
   runtime.revealAge = runtime.revealAge === undefined ? 0 : Math.min(REVEAL_SECONDS, runtime.revealAge + dt);
-  const spatial = isCurrent ? 1 : weight;
-  return spatial * smoothstep(0, REVEAL_SECONDS, runtime.revealAge);
+  return smoothstep(0, REVEAL_SECONDS, runtime.revealAge);
 }
 
 /** Each scene maps its fixed floor datum to atlas elevation zero. No other scene samples terrain. */

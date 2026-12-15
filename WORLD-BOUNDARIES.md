@@ -131,7 +131,8 @@ guaranteed route; visual clipping alone does not make a world walled.
 The host may fetch or construct a neighbouring world before the fade starts. The neighbour is an
 impostor until occupied, and starts a 250 ms reveal from its first presentable raster. Crossing
 promotes the new world to live without restarting its reveal and demotes the old one to an impostor.
-Where several neighbours are in range, the raster budget favours one in the player's viewing direction.
+Where several neighbours are in range, the raster budget favours the sky-transition partner
+inside the band and a neighbour in the player's viewing direction elsewhere.
 
 ## Compositing semantics
 
@@ -144,7 +145,9 @@ Material geometry is portal-accurate by default:
 3. The occupied cell wins equal-depth ties immediately after crossing. A material's
    opacity still follows the cell's fade, so a partially faded wall only partially occludes.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
-   from material coverage so they can crossfade globally instead of behaving like walls.
+   from material coverage. The sky blend spans 10 m on each side of a traversable seam, with equal
+   sky weights at the crossing. It uses distance to the shared walkable span, not the geometry
+   discovery fade. At corners the most recently crossed seam stays paired until you leave its band.
 5. Outside-only material is an exterior fallback, not sky. Only the occupied cell can fill gaps
    behind valid portal geometry with that material. At the crossing, the old exterior ground
    disappears even if the old in-bound geometry and sky are still fading.

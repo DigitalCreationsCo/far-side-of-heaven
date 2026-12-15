@@ -46,6 +46,13 @@ describe('render layer selection', () => {
     expect(selectRenderLayers(slots, current, { heading: Math.PI })).toEqual([current, south]);
     expect(selectRenderLayers([current, south], current, { heading: 0 })).toEqual([current, south]);
   });
+
+  it('holds a sky-only seam contributor even when the player looks toward another neighbour', () => {
+    const current = { i: 0, j: 0, weight: 1 };
+    const north = { i: 0, j: -1, weight: 1 };
+    const sky = { i: 0, j: 1, weight: 0, skyWeight: 0.3 };
+    expect(selectRenderLayers([current, north, sky], current, { heading: 0 })).toEqual([current, sky]);
+  });
 });
 
 describe('quality tiers and representation modes', () => {
@@ -96,7 +103,7 @@ describe('quality tiers and representation modes', () => {
     expect(renderScaleForCell({ sameWorldAsCurrent: true, quality })).toBe(1);
     expect(renderScaleForCell({ quality })).toBe(quality.impostorScale);
     expect(coverageScaleForCell({ isCurrent: true, quality })).toBe(quality.currentCoverageScale);
-    expect(coverageScaleForCell({ quality })).toBe(quality.impostorScale);
+    expect(coverageScaleForCell({ quality })).toBeLessThan(renderScaleForCell({ quality }));
   });
 });
 
@@ -107,13 +114,13 @@ describe('view-dependent impostor refresh', () => {
   it('refreshes the first frame, then only after motion, rotation, or staleness', () => {
     expect(shouldRefreshImpostor(null, pose, 0, quality)).toBe(true);
     const state = rememberImpostorRefresh({}, pose, 0);
-    expect(shouldRefreshImpostor(state, { ...pose, x: 10 }, 100, quality)).toBe(false);
-    expect(shouldRefreshImpostor(state, { ...pose, x: 0.5 }, 250, quality)).toBe(false);
-    expect(shouldRefreshImpostor(state, { ...pose, x: 1.2 }, 250, quality)).toBe(true);
+    expect(shouldRefreshImpostor(state, { ...pose, x: 10 }, 50, quality)).toBe(false);
+    expect(shouldRefreshImpostor(state, { ...pose, x: 0.1 }, 100, quality)).toBe(false);
+    expect(shouldRefreshImpostor(state, { ...pose, x: 0.3 }, 100, quality)).toBe(true);
 
     const turned = rememberImpostorRefresh({}, pose, 0);
-    expect(shouldRefreshImpostor(turned, { ...pose, heading: 0.2 }, 250, quality)).toBe(true);
-    expect(shouldRefreshImpostor(turned, pose, quality.impostorIntervalMs * 4, quality)).toBe(true);
+    expect(shouldRefreshImpostor(turned, { ...pose, heading: 0.03 }, 100, quality)).toBe(true);
+    expect(shouldRefreshImpostor(turned, pose, 286, quality)).toBe(true);
   });
 
   it('refreshes high-weight impostors sooner near the seam', () => {
@@ -121,6 +128,12 @@ describe('view-dependent impostor refresh', () => {
     const moved = { ...pose, x: quality.impostorDistanceMeters * 0.8 };
     expect(shouldRefreshImpostor(state, moved, quality.impostorIntervalMs, quality, 0)).toBe(false);
     expect(shouldRefreshImpostor(state, moved, quality.impostorIntervalMs * 0.55, quality, 0.9)).toBe(true);
+  });
+
+  it.each(QUALITY_TIERS)('keeps $name impostors legible and responsive to small turns near the seam', quality => {
+    expect(renderScaleForCell({ quality })).toBeGreaterThanOrEqual(0.42);
+    const state = rememberImpostorRefresh({}, pose, 0);
+    expect(shouldRefreshImpostor(state, { ...pose, pitch: 0.04 }, 85, quality, 1)).toBe(true);
   });
 });
 

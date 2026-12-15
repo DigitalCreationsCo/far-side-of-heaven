@@ -9,7 +9,7 @@ import { createPlayer, readPlayerState, writePlayerState } from './player.js';
 import { createHud } from './hud.js';
 import { createPerformanceMetrics } from './metrics.js';
 import { createPerformanceHud } from './performance-hud.js';
-import { cellCameraFrame, createPortalTransition, followGround, heightInScene, layerOpacity } from './transitions.js';
+import { cellCameraFrame, createPortalTransition, followGround, heightInScene, rasterReveal } from './transitions.js';
 import {
   createQualityController, QUALITY_TIERS,
   qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers,
@@ -202,7 +202,7 @@ async function start() {
         const coveragePhase = Math.abs(cell.i * 31 + cell.j * 17 + ordinal) % coverageInterval;
         const maskMissing = captureAllLayers && (!runtime.coveragePose || !host.coverageMask(world, ordinal));
         const shouldDraw = isCurrent || rasterChanged || maskMissing
-          || shouldRefreshImpostor(runtime, impostorPose, now, quality, cell.weight);
+          || shouldRefreshImpostor(runtime, impostorPose, now, quality, Math.max(cell.weight, cell.skyWeight ?? 0));
         // Cadence can stagger animation-only updates, but never reuse a mask from another view.
         const captureCoverage = shouldDraw && captureAllLayers && (rasterChanged || maskMissing
           || runtime.coverageScale !== coverageScale || frameCounter % coverageInterval === coveragePhase
@@ -233,20 +233,20 @@ async function start() {
       }
 
       const coverage = texture && captureAllLayers && runtime.coveragePose ? host.coverageMask(world, ordinal) : null;
-      const opacity = layerOpacity(runtime, {
-        presentable: Boolean(texture && (isCurrent || coverage)), isCurrent, weight: cell.weight, dt,
-      });
+      const revealProgress = rasterReveal(runtime, { presentable: Boolean(texture && (isCurrent || coverage)), dt });
       if (tracePerformance && updated && runtime.revealAge === 0) {
         log('debug', `first presentable ${displayMode} ${manifest.id} cell ${cell.i},${cell.j}`
           + ` floor=${cameraFrame.datum} eye=${y.toFixed(3)} coverage=${Boolean(coverage)}`);
       }
       performanceMetrics.recordLayer({
         id: manifest.id, cellKey: `${cell.i},${cell.j}`, mode: displayMode, weight: cell.weight,
+        skyWeight: cell.skyWeight ?? 0,
         updated, drawMs, renderScale, coverageScale, coverageMs: world?.lastCoverageMsByOrdinal?.[ordinal] ?? 0,
       });
       return {
         texture, coverage, reveal: 1, manifest, ordinal,
-        i: cell.i, j: cell.j, weight: cell.weight, opacity, mode: displayMode, unitsPerMeter: cameraFrame.unitsPerMeter,
+        i: cell.i, j: cell.j, weight: cell.weight, opacity: cell.weight * revealProgress, mode: displayMode,
+        skyWeight: cell.skyWeight, revealProgress, unitsPerMeter: cameraFrame.unitsPerMeter,
       };
     };
 

@@ -106,13 +106,15 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   Seijaku clips scenery at its walls and allows crossings only through the front gate.
   A neighbour fades in as an impostor from its first valid raster. Crossing makes the new world
   live and gives it exterior ground and equal-depth priority; the old world fades as an impostor.
+  Skies crossfade separately, from 10 m before to 10 m after a walkable seam.
 - **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation,
   including manual lift, relative to a fixed local datum. Only the current plot drives ground
   following. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
 - **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
   rasterized per frame: the current cell plus one nearby impostor. Contributors in the direction
-  you're looking get first choice so a world behind you doesn't hide the next discovery.
-  Resolution, MSAA, impostor and coverage cadence, and coverage detail adapt to hold a 44 fps frame budget.
+  you're looking get first choice outside the sky transition. Impostors use 42–52% of the
+  adaptive frame's linear resolution and refresh more often as you approach the seam.
+  Resolution, MSAA, and coverage adapt to a 44 fps frame budget.
 - **Coverage masks** (`src/worlds.js`). Portal coverage uses paired outside/inside depth-only passes at
   reduced and quality-dependent resolution. Coverage updates are coupled to the colour image they
   describe, cached traversals avoid duplicate scene walks, and adapters can supply replacement

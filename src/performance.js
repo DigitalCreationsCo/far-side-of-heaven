@@ -10,29 +10,29 @@ export const MAX_RENDER_LAYERS = 2;
 export const QUALITY_TIERS = Object.freeze([
   {
     name: 'high', pixelScale: 1,
-    impostorScale: 0.35, currentCoverageScale: 0.75,
-    impostorIntervalMs: 240, impostorDistanceMeters: 1, impostorAngleRadians: 0.08,
+    impostorScale: 0.52, impostorCoverageScale: 0.42, currentCoverageScale: 0.75,
+    impostorIntervalMs: 95, impostorDistanceMeters: 0.25, impostorAngleRadians: 0.025,
     coverageInterval: 1, msaaSamples: 4,
     coverageRadiusMeters: 0,
   },
   {
     name: 'balanced', pixelScale: 0.85,
-    impostorScale: 0.3, currentCoverageScale: 0.65,
-    impostorIntervalMs: 320, impostorDistanceMeters: 1.25, impostorAngleRadians: 0.1,
+    impostorScale: 0.49, impostorCoverageScale: 0.38, currentCoverageScale: 0.65,
+    impostorIntervalMs: 115, impostorDistanceMeters: 0.35, impostorAngleRadians: 0.032,
     coverageInterval: 2, msaaSamples: 2,
     coverageRadiusMeters: 0.2,
   },
   {
     name: 'low', pixelScale: 0.7,
-    impostorScale: 0.25, currentCoverageScale: 0.5,
-    impostorIntervalMs: 430, impostorDistanceMeters: 1.6, impostorAngleRadians: 0.13,
+    impostorScale: 0.45, impostorCoverageScale: 0.34, currentCoverageScale: 0.5,
+    impostorIntervalMs: 145, impostorDistanceMeters: 0.45, impostorAngleRadians: 0.04,
     coverageInterval: 3, msaaSamples: 0,
     coverageRadiusMeters: 0.35,
   },
   {
     name: 'critical', pixelScale: 0.55,
-    impostorScale: 0.2, currentCoverageScale: 0.4,
-    impostorIntervalMs: 560, impostorDistanceMeters: 2, impostorAngleRadians: 0.17,
+    impostorScale: 0.42, impostorCoverageScale: 0.3, currentCoverageScale: 0.4,
+    impostorIntervalMs: 180, impostorDistanceMeters: 0.55, impostorAngleRadians: 0.05,
     coverageInterval: 4, msaaSamples: 0,
     coverageRadiusMeters: 0.75,
   },
@@ -107,7 +107,8 @@ function cellKey(cell) {
 export function selectRenderLayers(slots, currentCell, {
   maxLayers = MAX_RENDER_LAYERS, heading,
 } = {}) {
-  const entries = slots.map((slot, index) => ({ slot, index })).filter(entry => entry.slot?.weight > 0);
+  const entries = slots.map((slot, index) => ({ slot, index }))
+    .filter(({ slot }) => slot && (slot.weight > 0 || slot.skyWeight > 0));
   const keyCurrent = cellKey(currentCell);
   const current = entries.find(entry => cellKey(entry.slot) === keyCurrent);
   const viewX = -Math.sin(heading ?? 0), viewZ = -Math.cos(heading ?? 0);
@@ -118,6 +119,9 @@ export function selectRenderLayers(slots, currentCell, {
   const candidates = entries
     .filter(entry => cellKey(entry.slot) !== keyCurrent)
     .sort((a, b) => {
+      // Keep the sky pair together while crossing, regardless of camera heading.
+      const skyDifference = (b.slot.skyWeight ?? 0) - (a.slot.skyWeight ?? 0);
+      if (skyDifference) return skyDifference;
       // A fading world behind the player shouldn't hide a discovery ahead.
       const viewDifference = Number(facing(b.slot)) - Number(facing(a.slot));
       if (viewDifference) return viewDifference;
@@ -150,7 +154,7 @@ export function renderScaleForCell({ isCurrent, sameWorldAsCurrent, quality }) {
 
 /** Coverage is an independent binary mask and can stay cheap even when a shared colour pipeline cannot. */
 export function coverageScaleForCell({ isCurrent, quality }) {
-  return isCurrent ? quality.currentCoverageScale : quality.impostorScale;
+  return isCurrent ? quality.currentCoverageScale : quality.impostorCoverageScale;
 }
 
 function angularDifference(a, b) {
@@ -172,7 +176,7 @@ export function shouldRefreshImpostor(state, pose, now, quality, weight = 0) {
   const angleRadians = quality.impostorAngleRadians * (1 - 0.35 * urgency);
   const elapsed = now - state.updatedAt;
   if (elapsed < intervalMs) return false;
-  if (elapsed >= intervalMs * 4) return true;
+  if (elapsed >= intervalMs * 3) return true;
   const dx = pose.x - state.x, dy = (pose.y ?? 0) - (state.y ?? 0), dz = pose.z - state.z;
   const distance = Math.hypot(dx, dy, dz);
   return distance >= distanceMeters

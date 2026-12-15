@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { advance, metersInCell } from '../src/atlas.js';
 import { createBoundaryPlot } from '../src/boundaries.js';
-import { cellCameraFrame, createPortalTransition, followGround, heightInScene, layerOpacity } from '../src/transitions.js';
+import { cellCameraFrame, createPortalTransition, followGround, heightInScene, rasterReveal } from '../src/transitions.js';
 import { createStreamingPlan } from '../src/streaming.js';
 
 describe('neighbor discovery and departure', () => {
@@ -122,17 +122,64 @@ describe('neighbor discovery and departure', () => {
   });
 });
 
+describe('sky seam transition', () => {
+  const slotAt = (state, i, j) => state.blend.slots.find(slot => slot.i === i && slot.j === j);
+
+  it('crossfades 10 m on either side of an asymmetric seam and reverses without a reset', () => {
+    const portal = createPortalTransition(i => i === 0 ? 50 : 100);
+    const at = distance => distance <= 0
+      ? { i: 0, j: 0, u: 1 + distance / 50, v: 0 }
+      : { i: 1, j: 0, u: -1 + distance / 100, v: 0 };
+    const share = distance => {
+      const neighbor = slotAt(portal(at(distance)), distance > 0 ? 0 : 1, 0)?.skyWeight ?? 0;
+      return distance <= 0 ? neighbor : 1 - neighbor;
+    };
+    expect(slotAt(portal(at(-15)), 1, 0).weight).toBeCloseTo(0.5);
+    expect(share(-15)).toBe(0);
+    expect(share(-10)).toBe(0);
+    expect(share(-5)).toBeCloseTo(0.15625);
+    expect(share(0)).toBeCloseTo(0.5);
+    expect(share(0.001)).toBeCloseTo(0.5);
+    expect(share(5)).toBeCloseTo(0.84375);
+    expect(share(10)).toBeCloseTo(1);
+    expect(share(-5)).toBeCloseTo(0.15625);
+  });
+
+  it('uses the actual gate and does not crossfade through closed walls or non-overlapping seams', () => {
+    const gated = { west: 25, east: 25, north: 25, south: 25, openings: [{ side: 'south', span: [-1, 1] }] };
+    const portal = createPortalTransition((i, j) => i === 0 && j === 0 ? gated : 5);
+    const origin = { i: 0, j: 0, u: 0, v: 0 };
+    expect(slotAt(portal({ ...origin, v: -1 }), 0, -1).skyWeight).toBeUndefined();
+    expect(slotAt(portal({ ...origin, v: 1, u: 0.52 }), 0, 1)?.skyWeight).toBeUndefined();
+    expect(slotAt(portal({ ...origin, v: 1, u: 0.2 }), 0, 1).skyWeight).toBeLessThan(0.5);
+    expect(slotAt(portal({ ...origin, v: 1 }), 0, 1).skyWeight).toBeCloseTo(0.5);
+    expect(slotAt(portal({ ...origin, j: 1, v: -0.999 }), 0, 0).skyWeight).toBeCloseTo(0.5);
+  });
+
+  it('can render a sky-only neighbour when its geometry has a shorter discovery range', () => {
+    const portal = createPortalTransition(i => i === 0 ? 50 : 1);
+    const slot = slotAt(portal({ i: 0, j: 0, u: 0.9, v: 0 }), 1, 0);
+    expect(slot).toMatchObject({ weight: 0, skyWeight: 0.15625 });
+  });
+
+  it('keeps the just-crossed sky at an adjacent corner', () => {
+    const portal = createPortalTransition(() => 50);
+    portal({ i: 0, j: 0, u: 0.99, v: 1 });
+    const state = portal({ i: 1, j: 0, u: -0.9, v: 1 });
+    expect(slotAt(state, 0, 0).skyWeight).toBeCloseTo(0.15625);
+    expect(slotAt(state, 1, 1).skyWeight).toBeUndefined();
+  });
+});
+
 describe('first-raster reveal', () => {
   it.each(['impostor', 'live'])('starts a preloaded %s at zero and finishes without restarting on promotion', mode => {
     const runtime = { mode };
-    const next = (presentable, dt = 0.125, isCurrent = false, weight = 0.75) =>
-      layerOpacity(runtime, { presentable, dt, isCurrent, weight });
+    const next = (presentable, dt = 0.125) => rasterReveal(runtime, { presentable, dt });
     expect(next(false, 10)).toBe(0);
     expect(next(true, 0.1)).toBe(0);
-    expect(next(true)).toBeCloseTo(0.5 * 0.75);
+    expect(next(true)).toBeCloseTo(0.5);
     runtime.mode = 'live';
-    expect(next(true, 0.125, true)).toBe(1);
-    expect(next(true, 0.125, false, 0.001)).toBe(0.001);
+    expect(next(true)).toBe(1);
     expect(next(false)).toBe(0);
     expect(next(true)).toBe(0);
   });
