@@ -348,7 +348,9 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   await breathe();
 
   // Store environment roots for lateral offset
-  const environmentRoots = [basin.root, bridges.root, crinale.root, nature.root];
+  // Note: nature.root (vegetation) is excluded because it uses world-space coordinates
+  // that are not compatible with simple group offsetting
+  const environmentRoots = [basin.root, bridges.root, crinale.root];
 
   // A low-resolution planar mirror is enough for the wet asphalt projection. It refreshes only
   // after meaningful walking movement; the projection matrix remains world-space between refreshes.
@@ -506,6 +508,20 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   let currentVerticalOffset = null;
   let currentRoadChunks = null;
 
+  // Build initial road chunks for the base cell (i=0, j=0)
+  const initialChunkRoot = new THREE.Group();
+  initialChunkRoot.name = 'Strada procedural road corridor';
+  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
+    const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
+    initialChunkRoot.add(chunk);
+  }
+  scene.add(initialChunkRoot);
+  currentRoadChunks = initialChunkRoot;
+  currentChunkOffset = 0;
+  currentLateralOffset = 0;
+  currentVerticalOffset = 0;
+  debug('initial road chunks built', { firstChunk: SEGMENT_FIRST_CHUNK, lastChunk: SEGMENT_LAST_CHUNK });
+
 
   let forcePasses = true;
   let lastStation = initialStation;
@@ -582,7 +598,8 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
         currentLateralOffset = lateralOffset;
         currentVerticalOffset = verticalOffset;
 
-        // Also offset environment (lake, bridges, ridge, vegetation) for horizontal and vertical chaining
+        // Also offset environment (lake, bridges, ridge) for horizontal and vertical chaining
+        // Note: vegetation (nature.root) is excluded because it uses world-space coordinates
         for (const root of environmentRoots) {
           root.position.x = lateralOffset;
           root.position.y = verticalOffset;
