@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { createCelestialCoverage } from '../../src/celestial-coverage.js';
 
 const OPENING_FILM_TIME = 16.5;
-const PLOT_CENTER = [38, 55], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
+const PLOT_CENTER = [0, 0], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
 
 // Space is unbounded upstream. This circle is the adapter's human-scale plot around the opening
 // camera inside the frozen wreck; ships and fire intentionally continue far beyond it.
@@ -147,7 +147,7 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
     coverageDepthPass: world.scene,
     coverageScene: world.scene,
     staticCoverage: true,
-    staticImpostor: true,
+    staticImpostor: false,
     coverageBackdrops: [{ scene: celestial.scene, camera: pipeline.camera, coverageClass: celestial.coverageClass }],
     coverageExclude: [world.sky.mesh],
     resize(width, height) {

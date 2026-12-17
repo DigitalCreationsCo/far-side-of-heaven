@@ -32,8 +32,8 @@ it('keeps the original walking closure but gives the forested landscape full mat
   const plot = createBoundaryPlot(boundary, { unitsPerMeter: 1 });
   expect(plot.shape.width).toBe(90);
   expect(plot.shape.depth).toBe(650);
-  // With hardClip, materialShape equals the traversal shape
-  expect(plot.materialShape).toEqual(plot.shape);
-  expect(plot.impostorClip).toBe(true);
-  expect(plot.hardClip).toBe(true);
+  // With materialShape: 'unbounded', the plot uses null (unbounded material envelope)
+  expect(plot.materialShape).toBeNull();
+  expect(plot.impostorClip).toBe(false);
+  expect(plot.hardClip).toBe(false);
 });

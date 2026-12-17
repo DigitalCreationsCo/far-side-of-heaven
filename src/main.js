@@ -242,8 +242,8 @@ async function start() {
       const current = blend.slots.find(s => s.i === position.i && s.j === position.j);
       const neighbors = blend.slots.filter(s => s.i !== position.i || s.j !== position.j);
       const closest = neighbors.length > 0 ? neighbors.reduce((a, b) => {
-        const metersA = placement.project(position, a.i, a.j);
-        const metersB = placement.project(position, b.i, b.j);
+        const metersA = placement.project(position, a.i, a.j, { pin: false });
+        const metersB = placement.project(position, b.i, b.j, { pin: false });
         const distA = Math.hypot(metersA.x, metersA.z);
         const distB = Math.hypot(metersB.x, metersB.z);
         return distA < distB ? a : b;
@@ -298,10 +298,10 @@ async function start() {
 
     const drawCell = cell => {
       const manifest = atlas.worldAt(cell.i, cell.j), world = host.worlds.get(manifest.id);
-      const meters = placement.project(position, cell.i, cell.j);
+      const isCurrent = cell.i === position.i && cell.j === position.j;
+      const meters = placement.project(position, cell.i, cell.j, { pin: isCurrent });
       const keyLayer = layerKey(cell, manifest.id);
       const runtime = layerStates.get(keyLayer) ?? {};
-      const isCurrent = cell.i === position.i && cell.j === position.j;
       const sameWorldAsCurrent = !isCurrent && manifest.id === manifestCurrent.id;
       const desiredMode = isCurrent ? 'live' : 'impostor';
       const modeChanged = runtime.mode !== desiredMode;

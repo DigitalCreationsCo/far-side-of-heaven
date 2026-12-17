@@ -22,10 +22,8 @@ export const boundary = {
   shape: { type: 'rect', center: [12, -735], width: 90, depth: 650, rotation: -0.161 },
   // The traversable road is narrow; the authored landscape includes the hills,
   // canopy, lake and ridge far outside it. Real surfaces, not this rectangle,
-  // define the visual portal closure. impostorClip restricts neighbour visibility
-  // to the traversal shape while the occupied world shows full material depth.
-  hardClip: true,
-  impostorClip: true,
+  // define the visual portal closure.
+  materialShape: 'unbounded',
 };
 
 export const preload = [

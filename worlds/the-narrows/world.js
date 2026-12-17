@@ -9,7 +9,7 @@ const PLOT_CENTER = [-10.862980489829088, 8.201019827821737], PLOT_YAW = -0.4098
 // The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
 // opening camera, so walking begins in the same composition as the original film.
 export const boundary = {
-  floor: -0.005,
+  floor: -0.006,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: [0, 0], radius: 60 },
   // The storm lake is solid material at any distance, not sky or exterior scenery. An unbounded
@@ -49,13 +49,14 @@ export async function create({ baseUrl, followCameras }) {
   return {
     groundDatum: 0, // Align the lake itself, independent of the low opening camera.
     groundAt: () => 0,
-    shadowGroundAt: false, // The mean lake surface is a traversal baseline, not a solid floor.
+    shadowGroundAt: true, // The mean lake surface is a traversal baseline, not a solid floor.
     // coverageDepthPass is disabled because the film renderer uses a different camera (FOV 30, near 0.04, far 800)
     // than the world camera, so matchesDepthView fails and depthSource remains null. The coverage proxy
     // (flat water plane at y=-0.02) was explicitly designed to match the mean water surface for this case.
     coverageProxies: [coverageProxyScene],
     // The canoe plot is small, while the opaque lake, storm water and rocky inlet intentionally
     // continue outside it. They are material occluders, not sky, so coverage must not clip them.
+    // coverageDepthPass: true,
     coverageClip: false,
     resize: (width, height) => show.resize(width, height),
     frame: ({ time }) => show.render((PREVIEW_TIME + time) % duration),
