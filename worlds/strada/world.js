@@ -347,6 +347,9 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   debug('lake, viaduct and ridge surveys loaded');
   await breathe();
 
+  // Store environment roots for lateral offset
+  const environmentRoots = [basin.root, bridges.root, crinale.root, nature.root];
+
   // A low-resolution planar mirror is enough for the wet asphalt projection. It refreshes only
   // after meaningful walking movement; the projection matrix remains world-space between refreshes.
   const mirrorTarget = makeMirrorTarget(quality === 'critical' ? 320 : 512, quality === 'critical' ? 180 : 288);
@@ -494,9 +497,12 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   });
 
   // For neighbor connections: shift road chunks based on cell position
-  // Each cell shifts the road by 8 chunks (640m = plot depth - buffer)
-  const ROAD_CHUNKS_PER_CELL = 8;
+  // Vertical (j): shift station range along road's long axis
+  // Horizontal (i): shift entire scene laterally perpendicular to road
+  const ROAD_CHUNKS_PER_CELL = 8; // 640m = plot depth - buffer
+  const LATERAL_OFFSET_PER_CELL = 130; // plot width in meters
   let currentChunkOffset = -1; // Initialize to -1 to force rebuild on first frame
+  let currentLateralOffset = null;
   let currentRoadChunks = null;
 
 
@@ -530,10 +536,11 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       lastStation = d;
 
       // Shift road chunks based on cell position for continuous neighbor connections
-      // The road extends along the plot's long axis (roughly the z-axis in plot frame)
-      // Each cell shift corresponds to moving along the road by ROAD_CHUNKS_PER_CELL chunks
+      // Vertical (j): shift station range along road's long axis
+      // Horizontal (i): shift entire scene laterally perpendicular to road
       const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
-      if (chunkOffset !== currentChunkOffset) {
+      const lateralOffset = i * LATERAL_OFFSET_PER_CELL; // Shift along i (east-west in atlas)
+      if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset) {
         // Rebuild road chunks with new offset
         if (currentRoadChunks) {
           scene.remove(currentRoadChunks);
@@ -553,10 +560,19 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
           const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
           newChunkRoot.add(chunk);
         }
+        // Apply lateral offset (horizontal chaining)
+        newChunkRoot.position.x = lateralOffset;
         scene.add(newChunkRoot);
         currentRoadChunks = newChunkRoot;
         currentChunkOffset = chunkOffset;
-        debug('road chunks shifted for cell', { i, j, chunkOffset, shiftedFirstChunk, shiftedLastChunk });
+        currentLateralOffset = lateralOffset;
+
+        // Also offset environment (lake, bridges, ridge, vegetation) for horizontal chaining
+        for (const root of environmentRoots) {
+          root.position.x = lateralOffset;
+        }
+
+        debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, shiftedFirstChunk, shiftedLastChunk });
       }
 
       rig.update(d, time);
@@ -609,6 +625,10 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
             else child.material.dispose();
           }
         });
+      }
+      // Reset environment positions before disposal
+      for (const root of environmentRoots) {
+        root.position.x = 0;
       }
       disposeScene(scene);
       debug('disposed', { station: Math.round(lastStation) });
