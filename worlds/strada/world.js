@@ -212,7 +212,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     import('./upstream/src/verge-ground.js'),
   ]);
   const {
-    roadPoint, groundPoint, heading, grade, bank, mix, CHUNK,
+    roadPoint, groundPoint, heading, grade, bank, mix, CHUNK, altitude,
   } = routeModule;
   const { fetchMaps, LightRig, makeSky, snapShadow } = lightModule;
   debug('modules loaded', { ms: Math.round(performance.now() - started) });
@@ -503,6 +503,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const LATERAL_OFFSET_PER_CELL = 130; // plot width in meters
   let currentChunkOffset = -1; // Initialize to -1 to force rebuild on first frame
   let currentLateralOffset = null;
+  let currentVerticalOffset = null;
   let currentRoadChunks = null;
 
 
@@ -540,7 +541,18 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       // Horizontal (i): shift entire scene laterally perpendicular to road
       const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
       const lateralOffset = i * LATERAL_OFFSET_PER_CELL; // Shift along i (east-west in atlas)
-      if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset) {
+
+      // Calculate vertical offset to match elevation at cell center
+      // Use the road's elevation at the spawn point as reference for each cell
+      // Each cell shift corresponds to moving ROAD_CHUNKS_PER_CELL chunks along the road
+      const spawnStation = START_STATION;
+      const cellStationOffset = j * ROAD_CHUNKS_PER_CELL * CHUNK;
+      const currentCellStation = spawnStation + cellStationOffset;
+      const originalElevation = altitude(spawnStation);
+      const currentElevation = altitude(currentCellStation);
+      const verticalOffset = originalElevation - currentElevation;
+
+      if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset || verticalOffset !== currentVerticalOffset) {
         // Rebuild road chunks with new offset
         if (currentRoadChunks) {
           scene.remove(currentRoadChunks);
@@ -562,17 +574,21 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
         }
         // Apply lateral offset (horizontal chaining)
         newChunkRoot.position.x = lateralOffset;
+        // Apply vertical offset (elevation matching)
+        newChunkRoot.position.y = verticalOffset;
         scene.add(newChunkRoot);
         currentRoadChunks = newChunkRoot;
         currentChunkOffset = chunkOffset;
         currentLateralOffset = lateralOffset;
+        currentVerticalOffset = verticalOffset;
 
-        // Also offset environment (lake, bridges, ridge, vegetation) for horizontal chaining
+        // Also offset environment (lake, bridges, ridge, vegetation) for horizontal and vertical chaining
         for (const root of environmentRoots) {
           root.position.x = lateralOffset;
+          root.position.y = verticalOffset;
         }
 
-        debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, shiftedFirstChunk, shiftedLastChunk });
+        debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, verticalOffset, shiftedFirstChunk, shiftedLastChunk });
       }
 
       rig.update(d, time);
@@ -629,6 +645,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       // Reset environment positions before disposal
       for (const root of environmentRoots) {
         root.position.x = 0;
+        root.position.y = 0;
       }
       disposeScene(scene);
       debug('disposed', { station: Math.round(lastStation) });
