@@ -11,6 +11,7 @@ export const boundary = {
   shape: { type: 'rect', center: [0, -2], width: 34, depth: 34, rotation: 0 },
   hardClip: true,
   impostorClip: true,
+  edgeFadeFraction: 0.12,
 };
 
 

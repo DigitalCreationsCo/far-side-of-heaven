@@ -57,7 +57,7 @@ async function start() {
   const placement = createCellPlacement(plotAt);
   const plan = createStreamingPlan(atlas, { placement });
   const assetPrefetchPlan = createAssetPrefetchPlan(atlas, { placement });
-  const portalTransition = createPortalTransition(plotAt, placement);
+  const portalTransition = createPortalTransition(plotAt, placement, { respectOpenings: true });
   const playerStorage = (() => { try { return window.localStorage; } catch { return null; } })();
   // Keep the original storage namespace so the rename does not reset saved positions.
   const playerStateKey = `colonies:player:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`

@@ -376,6 +376,7 @@ export function evaluatePairBlend({
   portalElapsedMs = 260,
   skyElapsedMs = 0,
   manualWeights = { currentWeight: 1, neighborWeight: 0.75, neighborSkyWeight: 0, neighborReveal: 1 },
+  respectOpenings = false,
 } = {}) {
   const occupiedIsOrigin = position.i === 0 && position.j === 0;
   const partnerCell = occupiedIsOrigin ? { i: di, j: dj } : { i: 0, j: 0 };
@@ -407,7 +408,7 @@ export function evaluatePairBlend({
     };
   }
 
-  const portal = createPortalTransition(plotAt, placement, { portalConfig });
+  const portal = createPortalTransition(plotAt, placement, { portalConfig, respectOpenings });
   const originStart = {
     i: 0,
     j: 0,
@@ -417,7 +418,7 @@ export function evaluatePairBlend({
   portal(originStart, 0, { crossedBorder: portalConfig.crossedBorder });
   const state = portal(position, Math.max(0, portalElapsedMs), { crossedBorder: portalConfig.crossedBorder });
   if (!occupiedIsOrigin && skyElapsedMs !== portalElapsedMs) {
-    const skyPortal = createPortalTransition(plotAt, placement, { portalConfig });
+    const skyPortal = createPortalTransition(plotAt, placement, { portalConfig, respectOpenings });
     skyPortal(originStart, 0, { crossedBorder: portalConfig.crossedBorder });
     const skyState = skyPortal(position, Math.max(0, skyElapsedMs), { crossedBorder: portalConfig.crossedBorder });
     const skySlot = skyState.blend.slots.find(s => s.i === partnerCell.i && s.j === partnerCell.j);

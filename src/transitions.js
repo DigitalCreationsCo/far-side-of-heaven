@@ -1,5 +1,5 @@
 import { EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
-import { distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION } from './boundaries.js';
+import { distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION, seamIsOpen, usesFullEdge } from './boundaries.js';
 import { CONFIG } from './config.js';
 
 export const IMPOSTOR_FADE_SECONDS = CONFIG.portal.impostorFadeSeconds;
@@ -33,6 +33,7 @@ export function neighborRangeMeters(plot, di, dj, {
  */
 export function createPortalTransition(plotAt, placement, options = {}) {
   const portalConfig = options.portalConfig ?? CONFIG.portal;
+  const respectOpenings = options.respectOpenings ?? true;
   let previous, from = null, sky, result, lastConfigKey = '';
   // Linear progress is kept separately from eased weight so a reversal never jumps.
   const fades = new Map();
@@ -86,7 +87,17 @@ export function createPortalTransition(plotAt, placement, options = {}) {
         minNeighborRangeMeters,
         edgeFadeFraction: plot.edgeFadeFraction ?? edgeFadeFraction,
       });
-      const inside = distance <= range;
+      // Check if the seam is open at this transverse position (gate openings)
+      const neighborPlot = plotAt(i + di, j + dj);
+      const seamOpen = !respectOpenings ? true
+        : (di && dj) ? usesFullEdge(plot, neighborPlot)
+        : (() => {
+          const side = di > 0 ? 'east' : di < 0 ? 'west' : dj > 0 ? 'south' : 'north';
+          const transverse = di && !dj ? z : !di && dj ? x : 0;
+          const opposite = { east: 'west', west: 'east', north: 'south', south: 'north' }[side];
+          return seamIsOpen(plot, side, transverse) && seamIsOpen(neighborPlot, opposite, transverse);
+        })();
+      const inside = distance <= range && seamOpen;
       let fade = fades.get(key);
       if (!fade && inside) fade = { progress: 0, inside: true, at: now };
       if (fade) {
