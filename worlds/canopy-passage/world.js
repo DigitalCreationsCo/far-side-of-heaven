@@ -56,6 +56,14 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const forest = buildTrees(scene, economy);
   await breathe();
   const moveCrowns = buildCrowns(scene, forest, economy);
+  // Fix white outline on alpha-tested leaves by raising the threshold. The upstream atlas
+  // has soft alpha edges that bleed white; a higher alphaTest clips them earlier.
+  scene.getObjectByName('Evergreen canopy')?.traverse(object => {
+    if (object.isMesh && object.material?.alphaTest) {
+      object.material.alphaTest = 0.7;
+      if (object.customDepthMaterial) object.customDepthMaterial.alphaTest = 0.7;
+    }
+  });
   // The crown sprays are cutout cards kept alive by their alpha test, so the host leaves them out of
   // its coverage masks; without a proxy the canopy is "empty sky" and neighbours ghost through it at
   // a portal seam. Each spray is a small volumetric patch rather than a billboard, so mirroring their

@@ -292,7 +292,16 @@ it('opens the authored gate while preserving the sky and making custom effects h
   const effect = { isShaderMaterial: true, uniforms: {}, vertexShader: 'vertex', fragmentShader: 'fragment' };
   const sky = { isShaderMaterial: true, uniforms: { uPano: {} } };
   const scenery = { isShaderMaterial: false };
-  const page = { window: { __scene: { traverse: visit => visit({ material: [effect, sky, scenery] }) } } };
+  const page = {
+    window: {
+      __scene: {
+        traverse: visit => visit({ material: [effect, sky, scenery] }),
+        traverseVisible: visit => visit({ material: [effect, sky, scenery] }),
+        updateMatrixWorld: vi.fn(),
+      },
+    },
+    dispose: vi.fn(),
+  };
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   try {
     const loadPage = vi.fn(async () => page);

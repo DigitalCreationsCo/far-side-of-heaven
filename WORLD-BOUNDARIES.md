@@ -77,6 +77,11 @@ It defaults to false and leaves every other closure rule in place. Strada uses i
 valley and distant mountains. For a space world, the foreground can retain its full hull silhouettes
 while the celestial backdrops supply their own exterior class.
 
+Optional `edgeFadeFraction` overrides the global impostor trigger distance (default 0.2, meaning 20%
+of the plot edge distance from the center). Set to a smaller value (e.g. 0.1) to trigger impostors
+closer to the edge, or a larger value (e.g. 0.4) to trigger them further away. The actual trigger distance
+is `max(30m, edgeFadeFraction × edgeDistance)`.
+
 ### Rectangle
 
 ```js

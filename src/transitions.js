@@ -82,7 +82,10 @@ export function createPortalTransition(plotAt, placement, options = {}) {
       // footprint. Unequal and curved plots can leave a real gap at their shared seam;
       // the coverage mask determines what the neighbour actually contributes there.
       const distance = edgeDistance;
-      const range = neighborRangeMeters(plot, di, dj, { minNeighborRangeMeters, edgeFadeFraction });
+      const range = neighborRangeMeters(plot, di, dj, {
+        minNeighborRangeMeters,
+        edgeFadeFraction: plot.edgeFadeFraction ?? edgeFadeFraction,
+      });
       const inside = distance <= range;
       let fade = fades.get(key);
       if (!fade && inside) fade = { progress: 0, inside: true, at: now };

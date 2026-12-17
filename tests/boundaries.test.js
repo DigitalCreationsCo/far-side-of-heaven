@@ -31,6 +31,21 @@ describe('validateWorldBoundary', () => {
     ]);
   });
 
+  it('validates and applies custom edgeFadeFraction', () => {
+    const defaultPlot = createBoundaryPlot({ shape: rect }, {});
+    const customPlot = createBoundaryPlot({ shape: rect, edgeFadeFraction: 0.4 }, {});
+    expect(defaultPlot.edgeFadeFraction).toBe(EDGE_FADE_FRACTION);
+    expect(customPlot.edgeFadeFraction).toBe(0.4);
+    expect(customPlot.bands.west).toBe(10 * 0.4); // width/2 * fraction
+    expect(defaultPlot.bands.west).toBe(10 * EDGE_FADE_FRACTION);
+    expect(validateWorldBoundary({ shape: rect, edgeFadeFraction: -0.1 }))
+      .toContain('edgeFadeFraction must be a number between 0 and 1');
+    expect(validateWorldBoundary({ shape: rect, edgeFadeFraction: 1.5 }))
+      .toContain('edgeFadeFraction must be a number between 0 and 1');
+    expect(validateWorldBoundary({ shape: rect, edgeFadeFraction: '0.3' }))
+      .toContain('edgeFadeFraction must be a number between 0 and 1');
+  });
+
   it('reports malformed containers and rectangle fields', () => {
     expect(validateWorldBoundary(null)).toEqual(['boundary must be an object']);
     expect(validateWorldBoundary({ shape: null })).toEqual(['shape must be an object']);

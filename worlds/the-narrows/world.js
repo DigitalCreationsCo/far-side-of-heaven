@@ -9,13 +9,16 @@ const PLOT_CENTER = [-10.862980489829088, 8.201019827821737], PLOT_YAW = -0.4098
 // The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
 // opening camera, so walking begins in the same composition as the original film.
 export const boundary = {
-  floor: -0.005, 
+  floor: -0.005,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: [0, 0], radius: 60 },
   // The storm lake is solid material at any distance, not sky or exterior scenery. An unbounded
   // material envelope lets it depth-order against neighbours on both sides of the seam; the
   // traversal circle still governs where crossings happen.
   materialShape: 'unbounded',
+  // edgeFadeFraction of 0.1 triggers impostors at 10% of edge distance (6m from 60m radius edge)
+  // instead of default 20% (12m), placing impostors closer to the edge for tighter transitions.
+  edgeFadeFraction: 0.1,
 };
 
 // Canvas image inputs are multi-megabyte PNGs; prefetch their bytes in the outer worker ring.

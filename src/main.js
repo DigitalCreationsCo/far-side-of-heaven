@@ -238,7 +238,17 @@ async function start() {
       portal = nextPortal;
       headingRendered = heading;
       // Rasterize only the current cell and one contributor; speculative residency can use a third.
-      renderSlots = selectRenderLayers(blend.slots, position, { heading });
+      // Use distance-based selection instead of camera-based selectRenderLayers.
+      const current = blend.slots.find(s => s.i === position.i && s.j === position.j);
+      const neighbors = blend.slots.filter(s => s.i !== position.i || s.j !== position.j);
+      const closest = neighbors.length > 0 ? neighbors.reduce((a, b) => {
+        const metersA = placement.project(position, a.i, a.j);
+        const metersB = placement.project(position, b.i, b.j);
+        const distA = Math.hypot(metersA.x, metersA.z);
+        const distB = Math.hypot(metersB.x, metersB.z);
+        return distA < distB ? a : b;
+      }) : null;
+      renderSlots = current ? (closest ? [current, closest] : [current]) : blend.slots;
       const rasterNeighbor = renderSlots.find(slot => slot.i !== position.i || slot.j !== position.j);
       const ids = plan(position, blend, rasterNeighbor, departingOutsideRange);
       const idsKept = [...new Set(ids)];
@@ -261,21 +271,11 @@ async function start() {
     host.tick(dt, visibleIds);
 
     const quality = qualityController.quality();
+    const fovDegrees = number('fovDegrees', FOV_DEGREES);
     const renderKeys = new Set(renderSlots.map(slot => layerKey(slot, atlas.worldAt(slot.i, slot.j).id)));
     // Only cull finite neighbour material. Sky transitions, unbounded exteriors,
     // streaming, and the original layer order survive even when looking away.
-    const fovDegrees = CONFIG.position.fovDegrees ?? FOV_DEGREES;
-    const drawable = renderSlots.length < 2 ? renderSlots : renderSlots.filter(slot => {
-      if ((slot.i === position.i && slot.j === position.j) || slot.skyWeight > 0 || CONFIG.compositor.debugMode) return true;
-      const manifest = atlas.worldAt(slot.i, slot.j), world = host.worlds.get(manifest.id);
-      const plot = manifest.plot;
-      if (!plot || !world?.instance || (!plot.hardClip && world.instance.coverageClip === false)) return true;
-      const shape = plot.hardClip || plot.impostorClip ? plot.shape : plot.materialShape;
-      if (!shape) return true;
-      const meters = placement.project(position, slot.i, slot.j);
-      const { pose } = cellCameraFrame(manifest, world, meters, heading);
-      return footprintInView(shape, pose, pitch, impostorFov(fovDegrees), canvas.width / canvas.height);
-    });
+    const drawable = renderSlots; 
     const captureAllLayers = drawable.length > 1 && drawable.some(slot =>
       (slot.i !== position.i || slot.j !== position.j)
       && host.worlds.get(atlas.worldAt(slot.i, slot.j).id)?.status === 'ready');

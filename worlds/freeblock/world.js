@@ -15,7 +15,8 @@ const SHAPE_CENTER = [-0.25, -14.0];
 export const boundary = {
   floor: 0,
   plot: { center: PLOT_CENTER, yaw: 0 },
-  shape: { type: 'rect', center: SHAPE_CENTER, width: 37, depth: 51, rotation: 0 },
+  shape: { type: 'rect', center: SHAPE_CENTER, width: 48, depth: 87, rotation: 0 },
+  hardClip: true,
 };
 
 export const preload = [
@@ -290,7 +291,10 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
     groundAt: x => (Math.abs(x) < 5.2 ? -0.16 : 0),
     staticCoverage: true,
     coverageClip: false,
-    coverageExclude: [sky, ...exteriorGround],
+    coverageExclude: [
+      sky,
+      // ...exteriorGround,
+    ],
     frame({ time }) {
       for (const { material, base, phase } of emissiveMaterials) {
         material.emissiveIntensity = base * (0.92 + 0.06 * Math.sin(time * 2.1 + phase) + 0.02 * Math.sin(time * 8.7 + phase * 1.9));

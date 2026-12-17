@@ -20,8 +20,11 @@ export function validateWorldBoundary(boundary) {
   if (boundary.floor !== undefined) need(finite(boundary.floor), 'floor must be a finite level');
   if (boundary.impostorClip !== undefined) need(typeof boundary.impostorClip === 'boolean', 'impostorClip must be boolean');
   if (boundary.hardClip !== undefined) need(typeof boundary.hardClip === 'boolean', 'hardClip must be boolean');
+  if (boundary.edgeFadeFraction !== undefined) need(finite(boundary.edgeFadeFraction) && boundary.edgeFadeFraction >= 0 && boundary.edgeFadeFraction <= 1, 'edgeFadeFraction must be a number between 0 and 1');
   if (boundary.materialShape !== undefined) {
-    if (boundary.hardClip) problems.push('hardClip uses the traversal shape; do not declare a separate materialShape');
+    if (boundary.hardClip && boundary.materialShape !== 'unbounded') {
+      problems.push('hardClip uses the traversal shape; do not declare a separate materialShape');
+    }
     if (boundary.materialShape !== 'unbounded') {
       for (const problem of validateWorldBoundary({ shape: boundary.materialShape })) {
         problems.push('materialShape: ' + problem);
@@ -246,7 +249,7 @@ export function fadeBandsOf(edges, fraction = CONFIG.portal.edgeFadeFraction) {
 
 /** Builds the complete plot adapter used by movement, streaming and blending. */
 export function createBoundaryPlot(boundary, manifest, {
-  edgeFadeFraction = CONFIG.portal.edgeFadeFraction,
+  edgeFadeFraction = boundary?.edgeFadeFraction ?? CONFIG.portal.edgeFadeFraction,
   epsilon = CONFIG.portal.boundaryEpsilon,
 } = {}) {
   const problems = validateWorldBoundary(boundary);
@@ -262,7 +265,12 @@ export function createBoundaryPlot(boundary, manifest, {
   }
   return {
     shape, frame, edges, bands: fadeBandsOf(edges, edgeFadeFraction), floor: boundary.floor ?? 0,
-    materialShape: boundary.materialShape === 'unbounded' ? null : normalizeBoundaryShape(boundary.materialShape ?? shape),
+    edgeFadeFraction, // Store for use in transitions
+    materialShape: boundary.hardClip
+      ? shape // hardClip uses traversal shape for both traversal and material
+      : boundary.materialShape === 'unbounded'
+        ? null
+        : normalizeBoundaryShape(boundary.materialShape ?? shape),
     hardClip: boundary.hardClip === true, impostorClip: boundary.impostorClip === true, openings: boundary.openings,
     distancesAt: (x, z) => edgeDistancesAt(shape, frame, x, z, epsilon),
   };
