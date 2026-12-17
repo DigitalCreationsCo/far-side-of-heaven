@@ -12,6 +12,7 @@ const SPAWN = [51.72, -477.75];
 const PLOT_YAW = 0.161;
 const ROAD_WALKING_HALF_WIDTH_METERS = 4.62;
 const LAKE_WATER_LEVEL_METERS = 0;
+const EYE_HEIGHT_METERS = 1.6;
 
 // The rectangle is rotated onto the mean chord of the road, and plot.yaw is its exact
 // inverse so movement cell edges follow the same long axis. In that frame the centreline
@@ -513,8 +514,8 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     // The Narrows exports LAKE_SURFACE_ATLAS_METERS = 0 (lake surface at floor level)
     impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => {
       if (worldId !== 'the-narrows') return null;
-      // Both lakes are at atlas floor level 0, so render at 0 regardless of groundDatum
-      return 0;
+      // Both lakes are at atlas floor level 0. Return absolute eye height (water surface + eye height)
+      return LAKE_WATER_LEVEL_METERS + EYE_HEIGHT_METERS;
     },
     // Use the final camera's actual depth buffer. Strada's sky is depthless;
     // the foliage shaders' cutouts, per-instance transforms and displaced

@@ -7,6 +7,8 @@ const PREVIEW_TIME = 2.425;
 const PLOT_CENTER = [-10.862980489829088, 8.201019827821737], PLOT_YAW = -0.4098853037544965;
 // Lake surface at groundDatum: 0. Exported for neighbour impostor height alignment.
 export const LAKE_SURFACE_ATLAS_METERS = 0;
+// Standard eye height above ground for impostor cameras
+const EYE_HEIGHT_METERS = 1.6;
 
 // The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
 // opening camera, so walking begins in the same composition as the original film.
@@ -61,7 +63,8 @@ export async function create({ baseUrl, followCameras }) {
     // coverageDepthPass: true,
     coverageClip: false,
     // Render Strada impostor at lake level (0 atlas meters) for water surface alignment
-    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => worldId === 'strada' ? LAKE_SURFACE_ATLAS_METERS : null,
+    // Return absolute eye height (lake surface + eye height)
+    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => worldId === 'strada' ? LAKE_SURFACE_ATLAS_METERS + EYE_HEIGHT_METERS : null,
     resize: (width, height) => show.resize(width, height),
     frame: ({ time }) => show.render((PREVIEW_TIME + time) % duration),
   };

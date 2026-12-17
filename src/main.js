@@ -312,17 +312,18 @@ async function start() {
 
       const cameraFrame = isCurrent ? currentFrame : cellCameraFrame(manifest, world, meters, heading);
       // Allow the current world to override impostor eye height for specific neighbors
+      // If provided, impostorEyeHeight is an absolute eye height in atlas metres
       const impostorEyeHeight = !isCurrent && worldCurrent?.instance?.impostorEyeHeight
         ? worldCurrent.instance.impostorEyeHeight(manifest.id, cell.i, cell.j, manifest.groundDatum)
         : null;
-      const y = heightInScene(cameraFrame, impostorEyeHeight ?? eyeElevation, 0);
+      const y = impostorEyeHeight !== null ? impostorEyeHeight : heightInScene(cameraFrame, eyeElevation, 0);
       const pose = { ...cameraFrame.pose, y, pitch, fov: isCurrent ? fovDegrees : impostorFov(fovDegrees) };
 
       const ordinal = drawsPerWorld.get(world) ?? 0;
       drawsPerWorld.set(world, ordinal + 1);
       const renderScale = renderScaleForCell({ isCurrent, sameWorldAsCurrent, quality });
       const coverageScale = coverageScaleForCell({ isCurrent, sameWorldAsCurrent, quality });
-      const impostorPose = { x: meters.x, y: impostorEyeHeight ?? eyeElevation, z: meters.z, heading, pitch };
+      const impostorPose = { x: meters.x, y, z: meters.z, heading, pitch };
       let texture = null, updated = false, drawMs;
 
       if (ready) {
