@@ -547,53 +547,67 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       // Shift road chunks based on cell position for continuous neighbor connections
       // Vertical (j): shift station range along road's long axis
       // Horizontal (i): shift entire scene laterally perpendicular to road
-      const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
-      const lateralOffset = i * LATERAL_OFFSET_PER_CELL; // Shift along i (east-west in atlas)
+      // Only apply offsets when not in the base cell (i=0, j=0)
+      if (i !== 0 || j !== 0) {
+        const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
+        const lateralOffset = i * LATERAL_OFFSET_PER_CELL; // Shift along i (east-west in atlas)
 
-      // Calculate vertical offset to match elevation at cell center
-      // Use the road's elevation at the spawn point as reference for each cell
-      // Each cell shift corresponds to moving ROAD_CHUNKS_PER_CELL chunks along the road
-      const spawnStation = START_STATION;
-      const cellStationOffset = j * ROAD_CHUNKS_PER_CELL * CHUNK;
-      const currentCellStation = spawnStation + cellStationOffset;
-      const originalElevation = altitude(spawnStation);
-      const currentElevation = altitude(currentCellStation);
-      const verticalOffset = originalElevation - currentElevation;
+        // Calculate vertical offset to match elevation at cell center
+        // Use the road's elevation at the spawn point as reference for each cell
+        // Each cell shift corresponds to moving ROAD_CHUNKS_PER_CELL chunks along the road
+        const spawnStation = START_STATION;
+        const cellStationOffset = j * ROAD_CHUNKS_PER_CELL * CHUNK;
+        const currentCellStation = spawnStation + cellStationOffset;
+        const originalElevation = altitude(spawnStation);
+        const currentElevation = altitude(currentCellStation);
+        const verticalOffset = originalElevation - currentElevation;
 
-      if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset || verticalOffset !== currentVerticalOffset) {
-        // Rebuild road chunks with new offset
-        // Remove old chunks
-        while (chunkRoot.children.length > 0) {
-          const child = chunkRoot.children[0];
-          chunkRoot.remove(child);
-          if (child.geometry) child.geometry.dispose();
-          if (child.material) {
-            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-            else child.material.dispose();
+        if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset || verticalOffset !== currentVerticalOffset) {
+          // Rebuild road chunks with new offset
+          // Remove old chunks
+          while (chunkRoot.children.length > 0) {
+            const child = chunkRoot.children[0];
+            chunkRoot.remove(child);
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+              else child.material.dispose();
+            }
           }
-        }
-        const shiftedFirstChunk = SEGMENT_FIRST_CHUNK + chunkOffset;
-        const shiftedLastChunk = SEGMENT_LAST_CHUNK + chunkOffset;
-        for (let index = shiftedFirstChunk; index <= shiftedLastChunk; index++) {
-          const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
-          chunkRoot.add(chunk);
-        }
-        // Apply lateral offset (horizontal chaining)
-        chunkRoot.position.x = lateralOffset;
-        // Apply vertical offset (elevation matching)
-        chunkRoot.position.y = verticalOffset;
-        currentChunkOffset = chunkOffset;
-        currentLateralOffset = lateralOffset;
-        currentVerticalOffset = verticalOffset;
+          const shiftedFirstChunk = SEGMENT_FIRST_CHUNK + chunkOffset;
+          const shiftedLastChunk = SEGMENT_LAST_CHUNK + chunkOffset;
+          for (let index = shiftedFirstChunk; index <= shiftedLastChunk; index++) {
+            const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
+            chunkRoot.add(chunk);
+          }
+          // Apply lateral offset (horizontal chaining)
+          chunkRoot.position.x = lateralOffset;
+          // Apply vertical offset (elevation matching)
+          chunkRoot.position.y = verticalOffset;
+          currentChunkOffset = chunkOffset;
+          currentLateralOffset = lateralOffset;
+          currentVerticalOffset = verticalOffset;
 
-        // Also offset environment (lake, bridges, ridge) for horizontal and vertical chaining
-        // Note: vegetation (nature.root) is excluded because it uses world-space coordinates
+          // Also offset environment (lake, bridges, ridge) for horizontal and vertical chaining
+          // Note: vegetation (nature.root) is excluded because it uses world-space coordinates
+          for (const root of environmentRoots) {
+            root.position.x = lateralOffset;
+            root.position.y = verticalOffset;
+          }
+
+          debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, verticalOffset, shiftedFirstChunk, shiftedLastChunk });
+        }
+      } else {
+        // Base cell: ensure no offsets are applied
+        chunkRoot.position.x = 0;
+        chunkRoot.position.y = 0;
         for (const root of environmentRoots) {
-          root.position.x = lateralOffset;
-          root.position.y = verticalOffset;
+          root.position.x = 0;
+          root.position.y = 0;
         }
-
-        debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, verticalOffset, shiftedFirstChunk, shiftedLastChunk });
+        currentChunkOffset = 0;
+        currentLateralOffset = 0;
+        currentVerticalOffset = 0;
       }
 
       rig.update(d, time);
