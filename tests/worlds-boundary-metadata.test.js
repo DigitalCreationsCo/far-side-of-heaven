@@ -231,11 +231,12 @@ describe('Seijaku fence-aligned plot', () => {
   });
 
   it('includes the wall caps but excludes the gate overhang and decorative lawn', () => {
-    for (const [x, z] of [[-15.33, -27.33], [14.33, 31.33], [0.05, 31.33]]) {
+    // Inner wall face: [[-15.2, -27.2], [14.2, -27.2], [14.2, 31.2], [-15.2, 31.2]]
+    for (const [x, z] of [[-15.15, -27.15], [14.15, 31.15], [0.05, 31.15]]) {
       expect(shapeContains(plot.shape, x, z)).toBe(true);
     }
-    expect(shapeContains(plot.shape, 0.05, 31.35)).toBe(false);
-    expect(shapeContains(plot.shape, 14.35, 0)).toBe(false);
+    expect(shapeContains(plot.shape, 0.05, 31.25)).toBe(false);
+    expect(shapeContains(plot.shape, 14.25, 0)).toBe(false);
   });
 
   it('measures the actual corner distance to the wall rather than a single axis', () => {

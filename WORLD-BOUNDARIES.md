@@ -159,7 +159,7 @@ use `[]` to seal all edges. If either plot declares openings, crossings preserve
 and must be within both plots' edge spans and satisfy any authored openings on both sides. This
 does not add wall or prop collision inside a plot.
 
-Seijaku's 29.68 m by 58.68 m footprint ends at the outer wall trim. Only the south front gate
+Seijaku's 29.4 m by 58.4 m footprint ends at the inner wall face (collision boundary). Only the south front gate
 admits crossings. The decorative lawn and the part of the gate eave beyond the wall do not draw.
 
 If the atlas has worlds without `openings`, it reserves odd rows and columns for those worlds.
