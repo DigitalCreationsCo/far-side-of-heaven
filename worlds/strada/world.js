@@ -4,7 +4,6 @@
 // vegetation survey, lake shore, distant ridge, sky and water shaders are retained; cars,
 // races, cockpit, audio, HUD, traffic and the game-state simulation are intentionally absent.
 import * as THREE from 'three';
-import { LAKE_SURFACE_ATLAS_METERS } from '../the-narrows/world.js';
 
 const START_STATION = 500;
 const SEGMENT_FIRST_CHUNK = 4;
@@ -13,8 +12,6 @@ const SPAWN = [51.72, -477.75];
 const PLOT_YAW = 0.161;
 const ROAD_WALKING_HALF_WIDTH_METERS = 4.62;
 const LAKE_WATER_LEVEL_METERS = 0;
-// Lake surface at atlas floor level for impostor height alignment
-export const LAKE_SURFACE_ATLAS_METERS = 0;
 
 // The rectangle is rotated onto the mean chord of the road, and plot.yaw is its exact
 // inverse so movement cell edges follow the same long axis. In that frame the centreline
@@ -518,7 +515,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => {
       if (worldId !== 'the-narrows') return null;
       // Both lakes are at atlas floor level 0, so render at 0 regardless of groundDatum
-      return LAKE_SURFACE_ATLAS_METERS;
+      return 0;
     },
     // Use the final camera's actual depth buffer. Strada's sky is depthless;
     // the foliage shaders' cutouts, per-instance transforms and displaced
