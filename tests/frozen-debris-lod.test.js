@@ -47,3 +47,20 @@ describe('frozen battle ballistic debris LOD', () => {
     expect(mesh.geometry.instanceCount).toBe(3);
   });
 });
+
+it('keeps the exact live subset of each original tier and bounds shader motion', () => {
+  const mesh = debrisMesh();
+  const g = mesh.geometry;
+  g.setAttribute('aBirth', new THREE.InstancedBufferAttribute(new Float32Array([0, 4, 1]), 1));
+  g.setAttribute('aV', new THREE.InstancedBufferAttribute(new Float32Array([0,0,0, 0,0,0, 3,0,0]), 3));
+  prepareBallisticDebrisLod(mesh, 4);
+  applyBallisticDebrisDensity(mesh, 'critical');
+  expect(g.instanceCount).toBe(0);
+  applyBallisticDebrisDensity(mesh, 'low');
+  expect(g.instanceCount).toBe(1);
+  expect(g.attributes.aP0.getX(0)).toBe(30);
+  expect(g.boundingSphere.containsPoint(new THREE.Vector3(41, 0, 0))).toBe(true);
+  applyBallisticDebrisDensity(mesh, 'high');
+  expect(g.instanceCount).toBe(2);
+  expect(g.attributes.aP0.getX(1)).toBe(10);
+});

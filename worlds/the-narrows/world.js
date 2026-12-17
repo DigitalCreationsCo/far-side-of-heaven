@@ -9,6 +9,7 @@ const PLOT_CENTER = [-10.862980489829088, 8.201019827821737], PLOT_YAW = -0.4098
 // The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
 // opening camera, so walking begins in the same composition as the original film.
 export const boundary = {
+  floor: 0,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: [0, 0], radius: 60 },
 };
@@ -20,6 +21,7 @@ export async function create({ baseUrl, followCameras }) {
   const { film, duration } = await import('./upstream/scene.js');
   const images = ['noise.png', 'inlet.png', 'bolts.png'].map(file => new URL(`upstream/${file}`, baseUrl).href);
   const show = await film(document.createElement('canvas'), images, false);
+  if (show.renderer?.shadowMap) show.renderer.shadowMap.type = THREE.PCFShadowMap;
   followCameras();
   show.render(PREVIEW_TIME);
 
@@ -37,6 +39,10 @@ export async function create({ baseUrl, followCameras }) {
   coverageProxyScene.add(waterCoverage);
 
   return {
+    groundDatum: 0, // Align the lake itself, independent of the low opening camera.
+    groundAt: () => 0,
+    shadowGroundAt: false, // The mean lake surface is a traversal baseline, not a solid floor.
+    coverageDepthPass: true,
     coverageProxies: [coverageProxyScene],
     // The canoe plot is small, while the opaque lake, storm water and rocky inlet intentionally
     // continue outside it. They are material occluders, not sky, so coverage must not clip them.

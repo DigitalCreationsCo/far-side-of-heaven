@@ -13,6 +13,7 @@ const SHAPE_CENTER = [-0.25, -14.0];
 // leave only about 1.7 m of streaming and fade lead before the portal. The far skyline remains
 // exterior scenery rather than part of the walking plot.
 export const boundary = {
+  floor: 0,
   plot: { center: PLOT_CENTER, yaw: 0 },
   shape: { type: 'rect', center: SHAPE_CENTER, width: 37, depth: 51, rotation: 0 },
 };
@@ -287,6 +288,7 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
 
   return {
     groundAt: x => (Math.abs(x) < 5.2 ? -0.16 : 0),
+    staticCoverage: true,
     coverageClip: false,
     coverageExclude: [sky, ...exteriorGround],
     frame({ time }) {

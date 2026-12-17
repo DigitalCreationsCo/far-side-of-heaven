@@ -13,12 +13,12 @@ const manifests = [
   { id: 'vespera', name: 'Vespera', authors: [{ name: 'Zach Miller' }] },
 ];
 
-function harness() {
-  const dom = new JSDOM('<!doctype html><html><body><div id="hud"></div></body></html>');
+function harness(actions) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="hud"></div></body></html>', { url: 'https://example.org' });
   globalThis.document = dom.window.document;
   globalThis.CSS = { escape: text => text };
   const root = dom.window.document.getElementById('hud');
-  const hud = createHud(root, manifests);
+  const hud = createHud(root, manifests, actions);
   return { dom, root, hud };
 }
 
@@ -49,31 +49,32 @@ describe('credits HUD', () => {
     expect(root.querySelector('.hud-button').getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows the visible worlds without source or license', () => {
+  it('shows only the occupied world without source or license', () => {
     const { root, hud } = harness();
     const elementCredits = root.querySelector('.hud-credits');
 
-    hud.showCredits([{ manifest: manifests[0], weight: 1 }]);
+    hud.showCredits(manifests[0]);
     const card = elementCredits.querySelector('.hud-credit');
     expect(card.querySelector('strong').textContent).toBe('Frozen Battle');
     expect(card.querySelector('span').textContent).toBe('Zach Miller (millZach)');
     expect(card.textContent).not.toContain('source');
     expect(card.textContent).not.toContain('MIT');
     expect(card.querySelectorAll('a')).toHaveLength(1);
-    expect(card.style.opacity).toBe('1');
+    expect(card.style.opacity).toBe('');
     expect(elementCredits.querySelector('button')).toBeNull();
 
-    hud.showCredits([{ manifest: manifests[0], weight: 0.1 }, { manifest: manifests[1], weight: 0.5 }]);
-    expect(elementCredits.querySelectorAll('.hud-credit')).toHaveLength(2);
-    expect(elementCredits.querySelector('.hud-credit').style.opacity).toBe('0.35');
+    hud.showCredits(manifests[1]);
+    expect(elementCredits.querySelectorAll('.hud-credit')).toHaveLength(1);
+    expect(elementCredits.querySelector('strong').textContent).toBe('Vespera');
+    expect(card.isConnected).toBe(false);
 
-    hud.showCredits([]);
+    hud.showCredits(null);
     expect(elementCredits.querySelectorAll('.hud-credit')).toHaveLength(0);
   });
 
   it('hides the on-screen stack while the panel is open', () => {
     const { root, hud } = harness();
-    hud.showCredits([{ manifest: manifests[1], weight: 1 }]);
+    hud.showCredits(manifests[1]);
     root.querySelector('.hud-button').click();
     expect(root.querySelector('.hud-panel').hidden).toBe(false);
     expect(root.querySelector('.hud-credits').hidden).toBe(true);
@@ -83,15 +84,15 @@ describe('credits HUD', () => {
     expect(root.querySelector('.hud-credits').hidden).toBe(false);
   });
 
-  it('toggles with C and closes with Escape', () => {
+  it('toggles with O and closes with Escape', () => {
     const { dom, root } = harness();
     const key = code => dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code }));
-    key('KeyC');
+    key('KeyO');
     expect(root.querySelector('.hud-panel').hidden).toBe(false);
     key('Escape');
     expect(root.querySelector('.hud-panel').hidden).toBe(true);
-    key('KeyC');
-    key('KeyC');
+    key('KeyO');
+    key('KeyO');
     expect(root.querySelector('.hud-panel').hidden).toBe(true);
   });
 
@@ -136,4 +137,88 @@ describe('credits HUD', () => {
   it('joins author names for the plain-text credits line', () => {
     expect(authorsLine(manifests[0])).toBe('Zach Miller (millZach)');
   });
+});
+
+it('closes the menu before invoking each shortcut and clears movement', () => {
+  const actions = { suspend: vi.fn(), performance: vi.fn(), map: vi.fn() };
+  const { dom, root } = harness(actions);
+  const press = code => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code }));
+  press('Escape');
+  expect(actions.suspend).toHaveBeenLastCalledWith(true);
+  root.querySelector('[data-action=performance]').click();
+  expect(actions.performance).toHaveBeenCalledOnce();
+  expect(root.classList.contains('menu-open')).toBe(false);
+  expect(actions.suspend).toHaveBeenLastCalledWith(false);
+  press('Escape');
+  press('KeyM');
+  expect(actions.map).toHaveBeenCalledOnce();
+  expect(root.querySelector('nav').hasAttribute('inert')).toBe(true);
+  press('Escape');
+  press('KeyO');
+  expect(root.querySelector('dialog').hidden).toBe(false);
+  expect(root.classList.contains('menu-open')).toBe(false);
+});
+
+it('releases a locked pointer on Escape and opens the menu only on the next press', () => {
+  const actions = { suspend: vi.fn() };
+  const { dom, root } = harness(actions);
+  const doc = dom.window.document;
+  let locked = root;
+  Object.defineProperty(doc, 'pointerLockElement', { get: () => locked });
+  doc.hasFocus = () => true;
+  doc.exitPointerLock = vi.fn(() => {
+    locked = null;
+    doc.dispatchEvent(new dom.window.Event('pointerlockchange'));
+  });
+  const escape = () => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Escape' }));
+  escape();
+  expect(doc.exitPointerLock).toHaveBeenCalledOnce();
+  expect(root.classList.contains('menu-open')).toBe(false);
+  expect(actions.suspend).not.toHaveBeenCalled();
+  escape();
+  expect(root.classList.contains('menu-open')).toBe(true);
+  expect(actions.suspend).toHaveBeenLastCalledWith(true);
+  escape();
+  expect(root.classList.contains('menu-open')).toBe(false);
+  // Browsers can consume Escape themselves and emit only pointerlockchange.
+  locked = root;
+  doc.dispatchEvent(new dom.window.Event('pointerlockchange'));
+  locked = null;
+  doc.dispatchEvent(new dom.window.Event('pointerlockchange'));
+  expect(root.classList.contains('menu-open')).toBe(false);
+  escape();
+  expect(root.classList.contains('menu-open')).toBe(true);
+});
+
+it('switches and saves the theme without closing the menu', () => {
+  const { dom, root } = harness();
+  const theme = root.querySelector('[data-action=theme]');
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Escape' }));
+  expect(dom.window.document.documentElement.dataset.theme).toBe('dark');
+  theme.click();
+  expect(dom.window.document.documentElement.dataset.theme).toBe('light');
+  expect(dom.window.localStorage.getItem('fsoh-theme')).toBe('light');
+  expect(root.classList.contains('menu-open')).toBe(true);
+  theme.click();
+  expect(dom.window.document.documentElement.dataset.theme).toBe('dark');
+  expect(dom.window.localStorage.getItem('fsoh-theme')).toBe('dark');
+});
+
+it('unmounts only after shrinking to zero and expands the latest name', async () => {
+  const { hud, root } = harness();
+  const credits = root.querySelector('.hud-credits');
+  hud.showCredits(manifests[0]);
+  const { promise, resolve } = Promise.withResolvers();
+  credits.animate = vi.fn(() => ({ finished: promise }));
+  hud.showCredits(manifests[1]);
+  hud.showCredits({ ...manifests[1], name: 'Next' });
+  expect(credits.animate.mock.calls[0][0][1]).toMatchObject({ width: '0px', opacity: 1 });
+  expect(credits.animate.mock.calls[0][0][2].opacity).toBe(0);
+  expect(credits.textContent).toContain('Frozen Battle');
+  resolve();
+  await promise;
+  expect(credits.children).toHaveLength(1);
+  expect(credits.querySelector('strong').textContent).toBe('Next');
+  expect(credits.animate.mock.calls[1][0][0]).toMatchObject({ width: '0px', opacity: 0 });
+  expect(credits.animate.mock.calls[1][1]).toMatchObject({ delay: 750, fill: 'backwards', duration: 800 });
 });

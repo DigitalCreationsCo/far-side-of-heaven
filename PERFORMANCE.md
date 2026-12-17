@@ -19,37 +19,38 @@ and each phase needs a different treatment.
 Distances are measured against the authoritative boundary edges in `world.js`; they are not fixed
 screen-space or cell-size constants.
 
-1. **Outer asset ring** — up to 180 m or 95% of the centre-to-edge distance, whichever is smaller.
+1. **Outer asset ring** — up to 180 m ahead of the reveal threshold, capped at 95% of the centre-to-edge distance.
    The host fetches paths listed in `export const preload`
    through `src/asset-worker.js`. The worker retains compressed bytes in a bounded 64 MB LRU cache.
    No scene is constructed in this ring.
-2. **Scene-build ring** — speculative construction starts up to 120 m or 80% of the centre-to-edge
-   distance away, whichever is smaller. A selected neighbour in visual range is requested even
+2. **Scene-build ring** — speculative construction starts up to 120 m ahead of the reveal threshold,
+   capped at 80% of the centre-to-edge distance. A selected neighbour in visual range is requested even
    if it's outside this ring or the player is stationary.
-3. **Visible/fade ring** — 80% of the neighbour's footprint diameter, capped at 30 m. A neighbour
-   begins fading in as soon as its first usable impostor is ready and fades out over the same
-   distance. After departure, the host disposes the world once out of range if no other nearby cell
-   needs it. Adapter `dispose()` implementations must release the resources they own.
-4. **Sky band** — a separate 20 m crossfade centered on the traversable seam. It uses the same
-   rasters as geometry, and can show the sky before geometry for a very small neighbour.
+3. **Visible/fade ring** — the outer 20% of the occupied plot's centre-to-edge distance or 30 m,
+   whichever is greater. Entering the ring triggers a 250 ms impostor reveal, gated by its first
+   usable raster. Leaving the ring triggers a 250 ms fade-out; the old world is retained until
+   the fade and any sky shift finish.
+4. **Sky shift** — a separate 1.9-second crossfade starts at the exact traversal seam. It runs
+   independently of motion and retains the departed sky even if its material is out of range.
 
-The prefetch and build rings are direction-aware. Standing still does not keep every behind-the-player
-world alive outside its distance fade; visible worlds remain resident until their fade is complete.
+The prefetch and build rings are direction-aware. Visible worlds remain resident until their
+timed fades finish; behind-the-player speculative worlds can be released.
 
 ## Layer scheduler
 
 Each frame chooses at most two cell ordinals:
 
 1. the current cell, always;
-2. the sky-transition partner while in the sky band; otherwise the strongest neighbour in range,
-   preferring one ahead of the player.
+2. the sky-transition partner during its timed shift; otherwise the strongest neighbour in range,
+   preferring the closest aligned plot ahead of the player.
 
 Repeated uses of the same world in different cells are **not** collapsed visually: they are different
 poses of one shared instance and may both be required at a diagonal corner. They share geometry/textures
 but use separate output ordinals. Only the current pose is live. Neighbours use cached,
 view-dependent impostors at 42–52% of the adaptive frame's width and height. The movement/turn
 refresh interval near the seam is 43–81 ms across tiers, subject to actual frame rate and pose
-change. Stationary views redraw less often. Coverage scales separately to contain the cost.
+change. Stationary views redraw less often. An impostor includes a 20% tangent-space guard band and correspondingly larger raster
+(50–62% of adaptive frame dimensions). Color and coverage share the same pixel grid.
 When two ordinals share one adapter, the impostor uses the current world's colour scale to avoid
 resizing the shared post-processing pipeline back and forth.
 
@@ -58,36 +59,37 @@ resizing the shared post-processing pipeline back and forth.
 The runtime measures the rolling average frame time over up to 90 frames. It degrades quickly when the
 average exceeds the 22.7 ms budget and recovers slowly to avoid oscillation and render-target churn.
 
-| Tier | Pixel scale | MSAA | Live cadence | Coverage cadence | Coverage detail filter |
-|---|---:|---:|---:|---:|---:|
-| high | 1.00 | 4x | every frame | every frame | full |
-| balanced | 0.85 | 2x | every frame | every 2 frames | omit occluders under 0.2 m |
-| low | 0.70 | off | every frame | every 3 frames | omit occluders under 0.35 m |
-| critical | 0.55 | off | every frame | every 4 frames | omit occluders under 0.75 m |
+| Tier | Pixel scale | MSAA | Live cadence |
+|---|---:|---:|---:|
+| high | 1.00 | 4x | every frame |
+| balanced | 0.85 | 2x | every frame |
+| low | 0.70 | off | every frame |
+| critical | 0.55 | off | every frame |
 
-Instanced meshes use a 1.5x radius multiplier for the detail filter because a small instanced primitive
-often represents many small plants or ornaments that are unimportant as portal occluders. This filter is
-only for coverage masks; the colour pass remains complete.
+During multi-layer compositing, masks are captured alongside every fresh color raster at its
+resolution; cached impostors reuse the matched color and depth together. Small solid occluders
+are not discarded by adaptive coverage detail filtering in this path.
 
 Use `?quality=high`, `?quality=balanced`, `?quality=low`, or `?quality=critical` to lock a tier for
 profiling. Without the parameter the tier is adaptive; coarse-pointer/mobile devices start at balanced.
 
 ## Coverage-mask economics
 
-Portal-correct compositing needs coverage information. Naively it costs two complete depth-only scene
-renders for every visible layer. The host reduces that cost by:
+Portal-correct compositing needs coverage information. The host contains the depth-mask cost by:
 
 - storing depth in the existing coverage texture's RGB channels to compare worlds without an extra target;
-- using a single clipped depth pass for hard-clipped colour scenes;
-- rendering coverage masks at a lower resolution than the colour raster;
-- spacing updates out according to the quality tier;
-- never refreshing coverage independently of the colour image it describes;
-- recapturing coverage when a raster changes camera pose, resolution or cell ordinal; cadence may reuse
-  coverage for stationary animation-only updates;
-- caching coverage-exclusion traversals across the paired outside/inside passes;
-- adaptively omitting small occluders at lower tiers;
-- supporting an optional adapter-supplied replacement `coverageScene` or additive `coverageProxies`
-  containing simplified proxy geometry.
+- classifying inside/exterior material in one depth pass (a clipped pass for hard-clipped colour scenes);
+- matching coverage and color at the same pixel resolution and updating them together;
+- rejecting reprojections outside the source raster instead of duplicating opaque edge texels;
+- encoding logarithmic eye-space depth across 48 binary orders of magnitude, independent of camera far planes;
+- preserving the two-layer raster budget and using cached color/depth pairs between impostor refreshes;
+- supporting optional replacement `coverageScene`, additive `coverageProxies`, and analytic
+  `coverageBackdrops` for large distant surfaces that only exist in a color shader.
+
+For direct, single-camera color passes with unbounded material envelopes, `coverageFromDepth`
+uses the existing output's sampleable depth attachment and one full-screen encoding pass.
+This avoids duplicating complex vegetation and terrain draw calls while preserving their shader
+silhouettes.
 
 A `coverageScene` should contain only terrain, large buildings, walls, major tree trunks, ships, and
 other meaningful occluders. It must use the same coordinate system and camera pose as the colour scene.

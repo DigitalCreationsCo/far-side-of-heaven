@@ -56,7 +56,6 @@ function drawSkin(ctx,relief,wet,tile,random) {
       ctx.lineTo(x,y+9+random()*4);ctx.closePath();ctx.fill();ctx.restore();
     }
   }
-  // Scars, shot holes, and marginal tears occur in small colonies on a blade.
   for(let i=0,n=tile===4?34:tile===3?4:10;i<n;i++){
     const side=random()<.5?-1:1;
     const x=(.5+side*(.24+.28*random()))*W,y=(.08+.82*random())*H;

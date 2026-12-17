@@ -15,7 +15,8 @@ export function WebGLRenderer(parameters = {}) {
 export class TextureLoader extends NativeLoader {
   load(url, onLoad, onProgress, onError) {
     const src = new URL(this.path + url, document.baseURI);
-    if (src.origin !== location.origin || !src.pathname.startsWith('/worlds/')) {
+    const worlds = new URL(`${import.meta.env.BASE_URL}worlds/`, location.origin);
+    if (src.origin !== location.origin || !src.href.startsWith(worlds.href)) {
       return super.load(url, onLoad, onProgress, onError);
     }
     const resolved = this.manager.resolveURL(src.href);

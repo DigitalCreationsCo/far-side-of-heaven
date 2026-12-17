@@ -2,10 +2,11 @@
 // this module converts them into the metric, asymmetric plot edges used by the atlas.
 // No three.js and no DOM, so every rule here is unit-tested.
 
-export const EDGE_FADE_FRACTION = 0.2;
-export const CIRCLE_CLIP_SEGMENTS = 32;
+import { CONFIG } from './config.js';
 
-const EPSILON = 1e-9;
+export const EDGE_FADE_FRACTION = CONFIG.portal.edgeFadeFraction;
+export const CIRCLE_CLIP_SEGMENTS = CONFIG.portal.circleClipSegments;
+export const BOUNDARY_EPSILON = CONFIG.portal.boundaryEpsilon;
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const pair = value => Array.isArray(value) && value.length === 2 && value.every(finite);
@@ -16,7 +17,17 @@ export function validateWorldBoundary(boundary) {
   const problems = [];
   const need = (condition, problem) => { if (!condition) problems.push(problem); };
   if (!boundary || typeof boundary !== 'object' || Array.isArray(boundary)) return ['boundary must be an object'];
+  if (boundary.floor !== undefined) need(finite(boundary.floor), 'floor must be a finite level');
+  if (boundary.impostorClip !== undefined) need(typeof boundary.impostorClip === 'boolean', 'impostorClip must be boolean');
   if (boundary.hardClip !== undefined) need(typeof boundary.hardClip === 'boolean', 'hardClip must be boolean');
+  if (boundary.materialShape !== undefined) {
+    if (boundary.hardClip) problems.push('hardClip uses the traversal shape; do not declare a separate materialShape');
+    if (boundary.materialShape !== 'unbounded') {
+      for (const problem of validateWorldBoundary({ shape: boundary.materialShape })) {
+        problems.push('materialShape: ' + problem);
+      }
+    }
+  }
   if (boundary.openings !== undefined) {
     need(Array.isArray(boundary.openings) && boundary.openings.every(opening =>
       ['west', 'east', 'north', 'south'].includes(opening?.side) && pair(opening?.span) && opening.span[0] < opening.span[1]),
@@ -81,16 +92,16 @@ const rotateToScene = (x, z, rotation) => {
 };
 
 /** Whether a scene-space x/z point is inside the boundary shape. */
-export function shapeContains(shapeInput, x, z) {
+export function shapeContains(shapeInput, x, z, epsilon = CONFIG.portal.boundaryEpsilon) {
   const shape = normalizeBoundaryShape(shapeInput);
   if (shape.type === 'circle') {
-    return Math.hypot(x - shape.center[0], z - shape.center[1]) <= shape.radius + EPSILON;
+    return Math.hypot(x - shape.center[0], z - shape.center[1]) <= shape.radius + epsilon;
   }
   const [localX, localZ] = rotateToLocal(x - shape.center[0], z - shape.center[1], shape.rotation);
-  return Math.abs(localX) <= shape.width / 2 + EPSILON && Math.abs(localZ) <= shape.depth / 2 + EPSILON;
+  return Math.abs(localX) <= shape.width / 2 + epsilon && Math.abs(localZ) <= shape.depth / 2 + epsilon;
 }
 
-function rayRect(shape, pointX, pointZ, directionX, directionZ) {
+function rayRect(shape, pointX, pointZ, directionX, directionZ, epsilon = CONFIG.portal.boundaryEpsilon) {
   const [localX, localZ] = rotateToLocal(pointX - shape.center[0], pointZ - shape.center[1], shape.rotation);
   const [localDirectionX, localDirectionZ] = rotateToLocal(directionX, directionZ, shape.rotation);
   const halfWidth = shape.width / 2, halfDepth = shape.depth / 2;
@@ -99,7 +110,7 @@ function rayRect(shape, pointX, pointZ, directionX, directionZ) {
     [localX, localDirectionX, halfWidth],
     [localZ, localDirectionZ, halfDepth],
   ]) {
-    if (Math.abs(direction) <= EPSILON) {
+    if (Math.abs(direction) <= epsilon) {
       if (Math.abs(position) > halfSize) return Infinity;
       continue;
     }
@@ -113,10 +124,10 @@ function rayRect(shape, pointX, pointZ, directionX, directionZ) {
   return nearest >= 0 ? nearest : farthest;
 }
 
-function rayCircle(shape, pointX, pointZ, directionX, directionZ) {
+function rayCircle(shape, pointX, pointZ, directionX, directionZ, epsilon = CONFIG.portal.boundaryEpsilon) {
   const relativeX = pointX - shape.center[0], relativeZ = pointZ - shape.center[1];
   const a = directionX * directionX + directionZ * directionZ;
-  if (a <= EPSILON) return Infinity;
+  if (a <= epsilon) return Infinity;
   const b = 2 * (relativeX * directionX + relativeZ * directionZ);
   const c = relativeX * relativeX + relativeZ * relativeZ - shape.radius * shape.radius;
   const discriminant = b * b - 4 * a * c;
@@ -125,11 +136,11 @@ function rayCircle(shape, pointX, pointZ, directionX, directionZ) {
 }
 
 /** Ray parameter distance from a point to the shape boundary. With plot axes this is meters. */
-export function rayDistanceToShape(shapeInput, pointX, pointZ, directionX, directionZ) {
+export function rayDistanceToShape(shapeInput, pointX, pointZ, directionX, directionZ, epsilon = CONFIG.portal.boundaryEpsilon) {
   const shape = normalizeBoundaryShape(shapeInput);
   const distance = shape.type === 'circle'
-    ? rayCircle(shape, pointX, pointZ, directionX, directionZ)
-    : rayRect(shape, pointX, pointZ, directionX, directionZ);
+    ? rayCircle(shape, pointX, pointZ, directionX, directionZ, epsilon)
+    : rayRect(shape, pointX, pointZ, directionX, directionZ, epsilon);
   return Number.isFinite(distance) ? Math.max(0, distance) : Infinity;
 }
 
@@ -153,13 +164,48 @@ export function scenePointFromPlotMeters(frame, x, z) {
   ];
 }
 
+/** Inverse of `scenePointFromPlotMeters`: scene-space x/z to metric plot coordinates [x, z]. */
+export function plotMetersFromScene(frame, sceneX, sceneZ) {
+  const cos = Math.cos(frame.yaw ?? 0), sin = Math.sin(frame.yaw ?? 0), scale = frame.unitsPerMeter ?? 1;
+  const a = (sceneX - frame.center[0]) / scale;
+  const b = (sceneZ - frame.center[1]) / scale;
+  return [cos * a - sin * b, sin * a + cos * b];
+}
+
+/**
+ * Vertices of the boundary shape in metric plot coordinates (x east, z south). Rectangles return
+ * four corner points in winding order; circles are sampled into a polygon. Used by the minimap to
+ * draw and clip the world's true footprint.
+ */
+export function shapePolygonInPlotMeters(plot, circleSegments = CONFIG.portal.circleClipSegments) {
+  const { frame, shape } = plot;
+  if (!frame || !shape) return null;
+  const points = [];
+  if (shape.type === 'circle') {
+    const segments = Math.max(8, Math.floor(circleSegments));
+    for (let index = 0; index < segments; index++) {
+      const angle = index / segments * Math.PI * 2;
+      const sceneX = shape.center[0] + Math.cos(angle) * shape.radius;
+      const sceneZ = shape.center[1] + Math.sin(angle) * shape.radius;
+      points.push(plotMetersFromScene(frame, sceneX, sceneZ));
+    }
+    return points;
+  }
+  const halfWidth = shape.width / 2, halfDepth = shape.depth / 2;
+  for (const [localX, localZ] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const [offsetX, offsetZ] = rotateToScene(localX * halfWidth, localZ * halfDepth, shape.rotation ?? 0);
+    points.push(plotMetersFromScene(frame, shape.center[0] + offsetX, shape.center[1] + offsetZ));
+  }
+  return points;
+}
+
 /** Metric distances from a metric plot position to the four shape edges. */
-export function edgeDistancesAt(shape, frame, x, z) {
+export function edgeDistancesAt(shape, frame, x, z, epsilon = CONFIG.portal.boundaryEpsilon) {
   const axes = plotAxes(frame), [pointX, pointZ] = scenePointFromPlotMeters(frame, x, z);
   const distances = {};
   for (const side of ['west', 'east', 'north', 'south']) {
     const [directionX, directionZ] = axes[side];
-    const distance = rayDistanceToShape(shape, pointX, pointZ, directionX, directionZ);
+    const distance = rayDistanceToShape(shape, pointX, pointZ, directionX, directionZ, epsilon);
     distances[side] = Number.isFinite(distance) ? Math.max(0, distance) : 0;
   }
 
@@ -170,12 +216,12 @@ export function edgeDistancesAt(shape, frame, x, z) {
   // its cell. Exact raycasts then read zero on two sides at once, making neighbouring layers fully
   // opaque. Fall back to the same virtual rectangular topology movement uses; coverage clipping still
   // uses the true shape, so this fallback only governs transition weighting.
-  if (!shapeContains(shape, pointX, pointZ)) {
+  if (!shapeContains(shape, pointX, pointZ, epsilon)) {
     const centerDistances = {};
     const [centerX, centerZ] = scenePointFromPlotMeters(frame, 0, 0);
     for (const side of ['west', 'east', 'north', 'south']) {
       const [directionX, directionZ] = axes[side];
-      const distance = rayDistanceToShape(shape, centerX, centerZ, directionX, directionZ);
+      const distance = rayDistanceToShape(shape, centerX, centerZ, directionX, directionZ, epsilon);
       centerDistances[side] = Number.isFinite(distance) ? Math.max(0, distance) : 0;
     }
     return {
@@ -187,11 +233,11 @@ export function edgeDistancesAt(shape, frame, x, z) {
 }
 
 /** Metric center-to-edge distances that define the grid-compatible plot topology. */
-export function centerEdgeDistances(shape, frame) {
-  return edgeDistancesAt(shape, frame, 0, 0);
+export function centerEdgeDistances(shape, frame, epsilon = CONFIG.portal.boundaryEpsilon) {
+  return edgeDistancesAt(shape, frame, 0, 0, epsilon);
 }
 
-export function fadeBandsOf(edges, fraction = EDGE_FADE_FRACTION) {
+export function fadeBandsOf(edges, fraction = CONFIG.portal.edgeFadeFraction) {
   return {
     west: edges.west * fraction, east: edges.east * fraction,
     north: edges.north * fraction, south: edges.south * fraction,
@@ -199,22 +245,26 @@ export function fadeBandsOf(edges, fraction = EDGE_FADE_FRACTION) {
 }
 
 /** Builds the complete plot adapter used by movement, streaming and blending. */
-export function createBoundaryPlot(boundary, manifest) {
+export function createBoundaryPlot(boundary, manifest, {
+  edgeFadeFraction = CONFIG.portal.edgeFadeFraction,
+  epsilon = CONFIG.portal.boundaryEpsilon,
+} = {}) {
   const problems = validateWorldBoundary(boundary);
   if (problems.length) throw new Error(`[boundaries] ${problems.join('; ')}`);
   const frame = boundaryPlotFrame(manifest, boundary);
   const shape = normalizeBoundaryShape(boundary.shape);
-  if (!shapeContains(shape, frame.center[0], frame.center[1])) {
+  if (!shapeContains(shape, frame.center[0], frame.center[1], epsilon)) {
     throw new Error('[boundaries] plot.center must lie inside the boundary shape');
   }
-  const edges = centerEdgeDistances(shape, frame);
+  const edges = centerEdgeDistances(shape, frame, epsilon);
   for (const [side, distance] of Object.entries(edges)) {
     if (!positive(distance)) throw new Error(`[boundaries] ${side} edge distance must be positive`);
   }
   return {
-    shape, frame, edges, bands: fadeBandsOf(edges),
-    hardClip: boundary.hardClip === true, openings: boundary.openings,
-    distancesAt: (x, z) => edgeDistancesAt(shape, frame, x, z),
+    shape, frame, edges, bands: fadeBandsOf(edges, edgeFadeFraction), floor: boundary.floor ?? 0,
+    materialShape: boundary.materialShape === 'unbounded' ? null : normalizeBoundaryShape(boundary.materialShape ?? shape),
+    hardClip: boundary.hardClip === true, impostorClip: boundary.impostorClip === true, openings: boundary.openings,
+    distancesAt: (x, z) => edgeDistancesAt(shape, frame, x, z, epsilon),
   };
 }
 
@@ -307,7 +357,7 @@ export function bandsOf(plot, bandMeters) {
  * { normal: [x, y, z], constant }, using three.js Plane convention: points with
  * normal·point + constant >= 0 are inside. Circle planes form an inscribed polygon.
  */
-export function clippingPlaneSpecs(shapeInput, circleSegments = CIRCLE_CLIP_SEGMENTS) {
+export function clippingPlaneSpecs(shapeInput, circleSegments = CONFIG.portal.circleClipSegments) {
   const shape = normalizeBoundaryShape(shapeInput);
   const planes = [];
   const add = (normalX, normalZ, pointX, pointZ) => {

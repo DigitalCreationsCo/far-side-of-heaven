@@ -313,12 +313,16 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
     }
     grade.uniforms.uExposure.value = exposure;
     grade.uniforms.uBloom.value = bloom;
+    present(time);
+  }
+
+  function present(time) {
     grade.uniforms.uTime.value = time;
     run(grade, null);
   }
 
   return {
-    render, shared, camera, resize, dispose,
+    render, present, shared, camera, resize, dispose,
     get width() { return W; },
     get height() { return H; },
   };

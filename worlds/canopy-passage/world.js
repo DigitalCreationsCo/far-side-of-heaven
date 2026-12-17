@@ -7,6 +7,7 @@ const TRAIL_LENGTH = 96;
 
 // Terrain and trail extents in upstream scene units. The plot centre comes from world.json.
 export const boundary = {
+  floor: 0,
   shape: { type: 'rect', center: [0.5, -64], width: 145, depth: 184, rotation: 0 },
 };
 
@@ -55,6 +56,18 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const forest = buildTrees(scene, economy);
   await breathe();
   const moveCrowns = buildCrowns(scene, forest, economy);
+  // The crown sprays are cutout cards kept alive by their alpha test, so the host leaves them out of
+  // its coverage masks; without a proxy the canopy is "empty sky" and neighbours ghost through it at
+  // a portal seam. Each spray is a small volumetric patch rather than a billboard, so mirroring their
+  // geometry into an opaque proxy tracks the real canopy closely. Geometry is shared, not copied.
+  const coverageProxyScene = new THREE.Scene();
+  coverageProxyScene.name = 'Canopy Passage coverage canopy proxies';
+  const coverageProxyMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  scene.getObjectByName('Evergreen canopy')?.traverse(object => {
+    if (object.isMesh && (object.material?.alphaTest ?? 0) > 0) {
+      coverageProxyScene.add(new THREE.Mesh(object.geometry, coverageProxyMaterial));
+    }
+  });
   await breathe();
   buildEpiphytes(scene, forest);
   buildDeadwood(scene);
@@ -82,6 +95,8 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   atmosphere.resize();
 
   return {
+    coverageDepthPass: scene,
+    coverageProxies: coverageProxyScene.children.length ? [coverageProxyScene] : undefined,
     groundAt: (x, z) => ruins.floorAt(x, z),
     resize: () => atmosphere.resize(),
     frame({ time, dt }) {

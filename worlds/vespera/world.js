@@ -4,6 +4,7 @@
 // now forwards to the host's three.js (the same r187). This file replaces upstream/film/main.js:
 // the scripted flight is gone and the host's camera walks the city instead.
 import * as T from 'three';
+import { clusterStaticInstances } from '../../src/instance-clusters.js';
 
 const SHORE = { minX: -121, maxX: 125, minZ: -110, maxZ: 106 };
 const HIGHEST_ROOF = 130, HARBOR_LEVEL = 0;
@@ -11,6 +12,7 @@ const HIGHEST_ROOF = 130, HARBOR_LEVEL = 0;
 // Measured from the film's water fan and rock apron. Use the shoreline envelope for grid seams
 // and start on the east promenade instead of the elevated geometry over the canal at (0, 0).
 export const boundary = {
+  floor: 0,
   plot: { center: [11, -8] },
   shape: {
     type: 'rect',
@@ -83,6 +85,9 @@ export async function create({ renderer, camera, breathe, bakeGround, disposeSce
   await breathe();
   city(blocks);
   await breathe();
+  // Partition the rigid city before traffic introduces animated instance records.
+  clusterStaticInstances(blocks, 32000);
+  await breathe();
   const animate = traffic(blocks, world);
   bakeShadows(renderer, blocks, quality, hostQuality, sun, u);
   const dome = sky();
@@ -95,13 +100,16 @@ export async function create({ renderer, camera, breathe, bakeGround, disposeSce
   await breathe();
 
   // Bake static architecture only; water, cascades and moving traffic are not walking surfaces.
-  const sampleGround = bakeGround(blocks, {
+  const sampleGround = await bakeGround(blocks, {
+    asyncReadback: true,
     bounds: SHORE, top: HIGHEST_ROOF, bottom: HARBOR_LEVEL, resolution: 1024, fallback: HARBOR_LEVEL,
   });
   camera.far = 1450;
 
   return {
     groundAt: (x, z) => Math.max(HARBOR_LEVEL, sampleGround(x, z)),
+    shadowGroundAt: (x, z) => { const y = sampleGround(x, z); return y > HARBOR_LEVEL ? y : null; },
+    coverageDepthPass: world,
     coverageExclude: [dome],
     resize: (width, height) => lens.resize(width, height),
     frame({ time }) {

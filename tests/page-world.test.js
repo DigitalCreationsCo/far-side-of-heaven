@@ -25,4 +25,8 @@ describe('rewritePage', () => {
   it('works without a head element', () => {
     expect(rewritePage('<p>hi</p>', urls).startsWith('<base')).toBe(true);
   });
+  it('keeps the addons prefix trailing slash, which Vite strips from the URL', () => {
+    const out = rewritePage('<p>hi</p>', { ...urls, urlAddons: 'http://x/vendor/three/addons' });
+    expect(out).toContain('"three/addons/":"http://x/vendor/three/addons/"');
+  });
 });

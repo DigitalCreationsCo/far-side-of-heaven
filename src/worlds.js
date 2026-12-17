@@ -1,20 +1,33 @@
+import { createPlayerShadow } from './player-shadow.js';
 // Loads worlds on demand, gives each one its view of the shared renderer and draws it into an
 // offscreen target that the compositor blends.
 import * as THREE from '../vendor/three/three.module.js';
 import { createRendererView, createWorldRendererState, beginWorldFrame, suspendWorldFrame, endWorldFrame } from './shared-renderer.js';
 import { setCurrentWorld } from './host-context.js';
-import { validateWorldManifest } from './atlas.js';
+import { validateWorldManifest, toWorldFrame } from './atlas.js';
 import { clippingPlaneSpecs, createBoundaryPlot, validateWorldBoundary } from './boundaries.js';
 import { bakeGround } from './ground.js';
 import { loadPage } from './page-world.js';
 import { disposeResources } from './resources.js';
 import { warmPasses } from './warmup.js';
 import { fetchAsset } from './assets.js';
+import { miniatureView } from './snapshot.js';
+import { COVERAGE_LOG_RANGE } from './celestial-coverage.js';
+import { createDepthCoverage, MAX_DEPTH_PLANES } from './depth-coverage.js';
+import { CONFIG } from './config.js';
 export { disposeScene } from './resources.js';
 
-const SNAPSHOT_LIMIT = 4;
-const REVEAL_SECONDS = 0.18;       // a finished world fades out of the mist over this long
-const MSAA_SAMPLES = 4;           // for worlds that asked their renderer for antialiasing
+export const SNAPSHOT_LIMIT = CONFIG.host.snapshotLimit;
+export const REVEAL_SECONDS = CONFIG.portal.revealSeconds;       // a finished world fades out of the mist over this long
+export const MSAA_SAMPLES = CONFIG.host.msaaSamples;           // for worlds that asked their renderer for antialiasing
+export const MIN_TARGET_SCALE = CONFIG.host.minTargetScale;
+export const MAX_TARGET_SCALE = CONFIG.host.maxTargetScale;
+export const DEFAULT_CAMERA_FOV = CONFIG.host.defaultCameraFov;
+export const DEFAULT_CAMERA_NEAR = CONFIG.host.defaultCameraNear;
+export const DEFAULT_CAMERA_FAR = CONFIG.host.defaultCameraFar;
+export const CAMERA_MATCH_EPSILON_SQ = CONFIG.host.cameraMatchEpsilonSq;
+export const COVERAGE_CLIP_ALPHA = CONFIG.host.outsideCoverageClass;
+export const CAPTURE_MINIATURE_SIZE = CONFIG.host.captureMiniatureSize;
 const log = (level, ...args) => console[level]('[worlds]', ...args);
 
 /** Fetches worlds/registry.json and every listed world.json. Invalid manifests are skipped and reported. */
@@ -44,7 +57,7 @@ export async function fetchManifests(urlWorlds) {
  * boundary metadata to the manifests. Adapters keep heavy upstream imports inside create(), so
  * this pass only evaluates constants and small helper definitions. Invalid worlds are skipped.
  */
-export async function fetchBoundaryMetadata(urlWorlds, manifests, importWorld = url => import(url)) {
+export async function fetchBoundaryMetadata(urlWorlds, manifests, importWorld = url => import(/* @vite-ignore */ url)) {
   const enriched = await Promise.all(manifests.map(async manifest => {
     try {
       const module = await importWorld(new URL(`${manifest.id}/world.js`, urlWorlds).href);
@@ -69,51 +82,79 @@ export async function fetchBoundaryMetadata(urlWorlds, manifests, importWorld = 
   return enriched.filter(Boolean);
 }
 
-export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapshot, onStatus = () => {}, importWorld = url => import(url), quality }) {
+export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapshot, onStatus = () => {}, importWorld = url => import(/* @vite-ignore */ url), quality, config = CONFIG }) {
   const hostState = createWorldRendererState();
   const sizeBuffer = new THREE.Vector2();
   const worlds = new Map();
   const queue = [], previews = new Set();
-  let msaaSamples = MSAA_SAMPLES;
-  // Basic depth packing uses the colour alpha channel for material opacity. The first pass renders
-  // all coverage geometry unclipped at alpha 0.5, establishing the nearest surface. The second pass
-  // renders only inside-boundary geometry with EqualDepth: it rewrites a pixel to 1 exactly when that
-  // nearest surface is inside the boundary. If outside geometry won the first depth test, farther
-  // inside geometry cannot replace it, so the pixel correctly remains an outside-material hole.
+  const hostConfig = config?.host ?? CONFIG.host;
+  const portalConfig = config?.portal ?? CONFIG.portal;
+  const compositorConfig = config?.compositor ?? CONFIG.compositor;
+  let msaaSamples = hostConfig.msaaSamples ?? MSAA_SAMPLES;
+  // Classify each fragment in the depth pass itself. Outside geometry still
+  // writes depth, so a farther inside surface cannot leak through it.
   const coverageNearestMaterial = new THREE.MeshDepthMaterial({
-    depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide, blending: THREE.NoBlending, opacity: 0.5,
+    depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide, blending: THREE.NoBlending,
   });
-  const coverageInsideMaterial = new THREE.MeshDepthMaterial({
-    depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide, blending: THREE.NoBlending, opacity: 1,
-  });
-  // Adapters may declare coverageClip:false when their visible material intentionally continues
-  // beyond the walkable plot (open water, orbital scenery, storm terrain). That geometry still needs
-  // material coverage so it occludes skies and moons, but clipping it to the walking boundary would
-  // cut holes in the image. A single ordinary depth pass is enough in that mode.
+  // Hard-clipped scenes already discard outside geometry; unbounded material closures have
+  // no artificial clipping plane. Finite closures classify against their material envelope.
   const coverageUnclippedMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide, blending: THREE.NoBlending, opacity: 1,
   });
   coverageNearestMaterial.depthFunc = THREE.LessEqualDepth;
-  coverageInsideMaterial.depthFunc = THREE.EqualDepth;
   coverageUnclippedMaterial.depthFunc = THREE.LessEqualDepth;
   // Keep the coverage class in alpha and write view-space depth to RGB. Unlike device depth,
   // reciprocal clip W in a perspective pass doesn't depend on its near/far planes.
-  const packCoverageDepth = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      'vec3( 1.0 - fragCoordZ ), opacity',
-      'packDepthToRGB( log2( 1.0 + 1.0 / gl_FragCoord.w ) / 32.0 ), opacity',
-    );
+  const glslFloat = value => {
+    const s = String(value);
+    return /[eE.]/.test(s) ? s : `${s}.0`;
   };
-  for (const material of [coverageNearestMaterial, coverageInsideMaterial, coverageUnclippedMaterial]) {
-    material.onBeforeCompile = packCoverageDepth;
+  let activeCoverageKey = '';
+  function configureCoverageMaterials() {
+    const logRange = compositorConfig.coverageLogRange ?? COVERAGE_LOG_RANGE;
+    const outsideClass = hostConfig.outsideCoverageClass ?? COVERAGE_CLIP_ALPHA;
+    const nextKey = `${logRange}|${outsideClass}`;
+    if (nextKey === activeCoverageKey) return false;
+    activeCoverageKey = nextKey;
+    const rangeExpr = glslFloat(logRange);
+    const outsideExpr = glslFloat(outsideClass);
+    const packCoverageDepth = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'vec3( 1.0 - fragCoordZ ), opacity',
+        `packDepthToRGB( log2( 1.0 + 1.0 / gl_FragCoord.w ) / ${rangeExpr} ), opacity`,
+      );
+    };
+    coverageUnclippedMaterial.onBeforeCompile = packCoverageDepth;
+    coverageNearestMaterial.onBeforeCompile = shader => {
+      packCoverageDepth(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+      float coverageClass = 1.0;
+      #if NUM_CLIPPING_PLANES > 0
+        for (int i = 0; i < NUM_CLIPPING_PLANES; ++i) {
+          vec4 plane = clippingPlanes[i];
+          if (dot(vClipPosition, plane.xyz) > plane.w) {
+            coverageClass = ${outsideExpr};
+            break;
+          }
+        }
+      #endif
+    `).replace(`/ ${rangeExpr} ), opacity`, `/ ${rangeExpr} ), coverageClass`);
+    };
+    coverageUnclippedMaterial.needsUpdate = true;
+    coverageNearestMaterial.needsUpdate = true;
+    return true;
   }
+  configureCoverageMaterials();
+  const depthCoverage = createDepthCoverage(renderer);
   const positionA = new THREE.Vector3(), positionB = new THREE.Vector3();
   let activeId;
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
   let owner = null, loading = false, disposed = false;
 
   function clampTargetScale(scale) {
-    return Number.isFinite(scale) ? Math.min(1, Math.max(0.05, scale)) : 1;
+    const min = hostConfig.minTargetScale ?? MIN_TARGET_SCALE;
+    const max = hostConfig.maxTargetScale ?? MAX_TARGET_SCALE;
+    return Number.isFinite(scale) ? Math.min(max, Math.max(min, scale)) : max;
   }
 
   function scaledBufferSize(scale = 1) {
@@ -124,6 +165,13 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
       width: Math.max(1, Math.round(sizeBuffer.x * targetScale)),
       height: Math.max(1, Math.round(sizeBuffer.y * targetScale)),
     };
+  }
+
+  // Opt in only when a single perspective camera writes the final colour's material depth
+  // and the adapter's visual envelope allows all authored solid surfaces.
+  function usesColorDepth(world) {
+    return world.instance?.coverageFromDepth === true
+      && world.manifest.plot?.materialShape === null && !world.manifest.plot?.hardClip;
   }
 
   function createOutput(world, scale = 1) {
@@ -144,10 +192,10 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     return output;
   }
 
-  function createCoverageMask(scale = 1) {
+  function createCoverageMask(scale = 1, depthBuffer = true) {
     const size = scaledBufferSize(scale);
     const target = new THREE.WebGLRenderTarget(size.width, size.height, {
-      type: THREE.UnsignedByteType, depthBuffer: true, stencilBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer, stencilBuffer: false,
     });
     target.texture.colorSpace = THREE.NoColorSpace;
     target.texture.generateMipmaps = false;
@@ -160,61 +208,119 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   function fitTargetScale(target, scale) {
     const size = scaledBufferSize(scale);
     if (target.width !== size.width || target.height !== size.height) target.setSize(size.width, size.height);
-    target.userData = { ...(target.userData ?? {}), renderScale: size.scale };
+    target.userData.renderScale = size.scale;
     return target;
   }
 
   function outputOf(world, ordinal, scale = 1) {
     while (world.outputs.length <= ordinal) world.outputs.push(createOutput(world, scale));
-    return fitTargetScale(world.outputs[ordinal], scale);
+    const output = fitTargetScale(world.outputs[ordinal], scale);
+    // The initial output may already have been allocated during adapter warm-up,
+    // before the instance could declare its coverage contract.
+    if (usesColorDepth(world) && !output.depthTexture) {
+      output.dispose();
+      output.depthTexture = new THREE.DepthTexture(output.width, output.height,
+        output.stencilBuffer ? THREE.UnsignedInt248Type : THREE.UnsignedIntType);
+      output.depthTexture.format = output.stencilBuffer ? THREE.DepthStencilFormat : THREE.DepthFormat;
+      output.depthTexture.name = `material-depth:${world.id}`;
+    }
+    return output;
   }
 
-  function coverageMaskOf(world, ordinal, scale = 1) {
-    while (world.coverageMasks.length <= ordinal) world.coverageMasks.push(createCoverageMask(scale));
-    return fitTargetScale(world.coverageMasks[ordinal], scale);
+  function coverageMaskOf(world, ordinal, scale, needsDepth) {
+    while (world.coverageMasks.length <= ordinal) world.coverageMasks.push(createCoverageMask(scale, needsDepth));
+    const target = world.coverageMasks[ordinal];
+    // A fullscreen encoder only needs colour. Promote once if a later fallback needs depth.
+    if (needsDepth && !target.depthBuffer) {
+      target.dispose();
+      target.depthBuffer = true;
+    }
+    return fitTargetScale(target, scale);
   }
 
   const quaternionBuffer = new THREE.Quaternion(), eulerBuffer = new THREE.Euler();
 
   function cameraUsesPlayerPose(world, camera) {
-    if (!camera?.isPerspectiveCamera || camera.fov === 90) return false;
+    if (!camera?.isPerspectiveCamera || camera.fov === 90 || world.adoption?.relativeCameras?.has(camera)) return false;
     if (camera === world.camera) return true;
     camera.updateMatrixWorld(true); world.camera.updateMatrixWorld(true);
-    return camera.getWorldPosition(positionA).distanceToSquared(world.camera.getWorldPosition(positionB)) < 1e-6;
+    const epsSq = hostConfig.cameraMatchEpsilonSq ?? CAMERA_MATCH_EPSILON_SQ;
+    return camera.getWorldPosition(positionA).distanceToSquared(world.camera.getWorldPosition(positionB)) < epsSq;
+  }
+
+  function matchesDepthView(camera, player) {
+    if (camera === player) return true;
+    // Position alone admits mirrors and off-axis passes. Compare the two cameras'
+    // bases and screen rays, allowing the film to choose its own near/far range.
+    const a = camera.matrixWorld.elements, b = player.matrixWorld.elements;
+    for (let i = 0; i < 11; i++) if (Math.abs(a[i] - b[i]) > 1e-6) return false;
+    const p = camera.projectionMatrix.elements, q = player.projectionMatrix.elements;
+    return Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[5] - q[5]) < 1e-6
+      && Math.abs(p[8] - q[8]) < 1e-6 && Math.abs(p[9] - q[9]) < 1e-6;
   }
 
   function recordCoveragePass(world, scene, camera) {
-    if (world.drawing && cameraUsesPlayerPose(world, camera)) world.coveragePasses.set(scene, camera);
+    if (!world.drawing || !cameraUsesPlayerPose(world, camera)) return;
+    world.coveragePasses.set(scene, camera);
+    // Opt-in only. A post-processing adapter identifies its actual perspective pass, whose
+    // depth survives until the end of this draw. Never borrow a mirror, shadow or AO target.
+    const pass = world.instance.coverageDepthPass;
+    if ((pass === scene || pass === true) && !scene.overrideMaterial) {
+      world.depthSource = null;
+      const target = renderer.getRenderTarget();
+      if (target?.depthTexture && target.width >= world.outputCurrent.width && target.height >= world.outputCurrent.height
+        && !target.scissorTest && target.viewport.x === 0 && target.viewport.y === 0
+        && target.viewport.z === target.width && target.viewport.w === target.height
+        && matchesDepthView(camera, world.camera) && world.coveragePlanes.length <= MAX_DEPTH_PLANES) {
+        world.depthSource = { texture: target.depthTexture, camera };
+      }
+    }
   }
 
-  function hideCoverageExclusions(world, scene, coverageRadiusMeters = 0) {
+  function hideCoverageExclusions(world, scene, transmissionCache, coverageRadiusMeters = 0) {
     // Replacement/proxy coverage scenes are not necessarily part of the colour render that just ran.
     // Their transforms can therefore still be at identity when radius-based detail culling reads them.
-    scene.updateMatrixWorld(true);
-    const hidden = new Set();
+    if (coverageRadiusMeters > 0 && !world.coveragePasses.has(scene)) scene.updateMatrixWorld(true);
+    const hidden = [];
     const unitsPerMeter = world.manifest.plot?.frame?.unitsPerMeter ?? world.manifest.unitsPerMeter ?? 1;
     const hide = object => {
-      if (object?.visible && !hidden.has(object)) {
-        hidden.add(object);
+      if (object?.visible) {
+        hidden.push(object);
         object.visible = false;
       }
     };
-    scene.traverse(object => {
-      if (!object.visible) return;
+    const excludeMaterial = material => material.side === THREE.BackSide
+      || (material.alphaTest ?? 0) > 0 || isDecorative(material);
+    const isDecorative = material => !(material.transmission > 0 || transmissionCache.has(material))
+      && (material.transparent || material.depthWrite === false || material.depthTest === false);
+    const includeGlass = material => {
+      // three.js omits its transmission list under an override. Restore after all passes.
+      if (material?.transmission > 0 && !transmissionCache.has(material)) {
+        transmissionCache.set(material, material.transmission);
+        material.transmission = 0;
+      }
+    };
+    scene.traverseVisible(object => {
       if (object.userData?.coverageExclude) hide(object);
       // Particles, lines, sprites and ordinary transparent decorative surfaces cannot be represented
       // truthfully by a binary depth mask. Treating them as opaque makes rain or spray punch
       // neighbour-shaped holes into the composite; omitting them is the smaller semantic error.
       if (object.isPoints || object.isLine || object.isSprite) hide(object);
       if (!object.isMesh) return;
-      const materials = [].concat(object.material ?? []).filter(Boolean);
-      if (materials.length && materials.every(material => material.side === THREE.BackSide)) hide(object);
-      if (materials.length && materials.every(material => (material.transmission ?? 0) <= 0 && material.transparent === true)) hide(object);
-      // Alpha-tested foliage and decals are holes in the colour pass but solid triangles in a plain
-      // depth override. At close range one leaf card can otherwise erase an entire neighbouring city
-      // behind a sky-coloured triangular cutout. Sparse alpha-cutout geometry is therefore treated
-      // as non-material by default; adapters can supply coarse coverage proxies for major canopies.
-      if (materials.length && materials.every(material => (material.alphaTest ?? 0) > 0)) hide(object);
+      // Attribute-driven GPU instances (e.g. ballistic debris) have no instanceMatrix.
+      // The generic override draws every instance at its untransformed position, generating
+      // fictitious occluders. Such geometry requires an adapter coverage proxy.
+      if (object.geometry?.isInstancedBufferGeometry && !object.isInstancedMesh) return hide(object);
+      const material = object.material;
+      if (Array.isArray(material)) {
+        const materials = material.filter(Boolean);
+        if (materials.length && (materials.every(m => m.side === THREE.BackSide)
+          || materials.every(isDecorative) || materials.every(m => m.alphaTest > 0))) hide(object);
+        for (const m of materials) includeGlass(m);
+      } else if (material) {
+        if (excludeMaterial(material)) hide(object);
+        includeGlass(material);
+      }
       if (coverageRadiusMeters > 0 && object.geometry?.attributes?.position) {
         // computeBoundingSphere() deliberately recomputes even when geometry.boundingSphere already
         // exists. Cache the radius by geometry version instead; repeating that computation for every
@@ -234,13 +340,13 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
           Math.hypot(elements[8], elements[9], elements[10]),
         );
         const radiusMeters = (geometry.userData.worldCoverageRadius.radius ?? 0) * scale / unitsPerMeter;
-        const threshold = coverageRadiusMeters * (object.isInstancedMesh ? 1.5 : 1);
-        if (radiusMeters < threshold) hide(object);
+        // An instance's base geometry does not bound its transformed copies.
+        if (!object.isInstancedMesh && radiusMeters < coverageRadiusMeters) hide(object);
       }
     });
     const exclusions = world.instance?.coverageExclude ?? [];
     for (const object of [exclusions].flat(Infinity)) if (object?.isObject3D) hide(object);
-    return [...hidden];
+    return hidden;
   }
 
   function coverageEntries(world) {
@@ -255,34 +361,17 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     return entries.concat(additions.map(scene => [scene, camera]));
   }
 
-  function includeTransmissiveCoverage(scene, transmissionCache) {
-    scene.traverse(object => {
-      if (!object.isMesh) return;
-      for (const material of [].concat(object.material ?? []).filter(Boolean)) {
-        if (material.transmission > 0 && !transmissionCache.has(material)) {
-          transmissionCache.set(material, material.transmission);
-          // three.js skips its entire transmissive render list when scene.overrideMaterial is set.
-          // Reclassify these meshes as opaque only during depth capture so glass walls, hulls and
-          // other substantial architecture still occlude correctly. The override material is what
-          // actually renders, so this neither compiles nor draws their transparent colour shader.
-          material.transmission = 0;
-        }
-      }
-    });
-  }
-
-  function renderCoveragePass(world, material, clippingPlanes, hiddenCache, transmissionCache, coverageRadiusMeters = 0) {
+  function renderCoveragePass(world, entries, material, clippingPlanes, hiddenCache, transmissionCache, coverageRadiusMeters = 0) {
     const clippingPrevious = renderer.clippingPlanes;
     renderer.clippingPlanes = clippingPlanes;
     try {
-      for (const [scene, camera] of coverageEntries(world)) {
+      for (const [scene, camera] of entries) {
         const materialPrevious = scene.overrideMaterial, backgroundPrevious = scene.background;
         let hidden = hiddenCache.get(scene);
         if (!hidden) {
-          hidden = hideCoverageExclusions(world, scene, coverageRadiusMeters);
+          hidden = hideCoverageExclusions(world, scene, transmissionCache, coverageRadiusMeters);
           hiddenCache.set(scene, hidden);
         }
-        includeTransmissiveCoverage(scene, transmissionCache);
         try {
           scene.background = null;
           scene.overrideMaterial = material;
@@ -297,31 +386,68 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     }
   }
 
-  function captureCoverage(world, ordinal, scale = 1, coverageRadiusMeters = 0) {
+  function coverageBackdrops(world) {
+    return (world.instance?.coverageBackdrops ?? []).filter(layer => layer?.scene?.isScene);
+  }
+
+  /** Analytic or displaced celestial coverage, authored in the same camera frame as colour. */
+  function renderCoverageBackdrops(world, coverageClass) {
+    const previous = renderer.clippingPlanes;
+    const layers = coverageBackdrops(world);
+    renderer.clippingPlanes = [];
+    try {
+      for (const layer of layers) {
+        // An empty pixel would leak the planet's colour into the sky fade after crossing.
+        // Use the existing exterior class for a neighbour, retaining the real depth.
+        if (layer.coverageClass) layer.coverageClass.value = coverageClass;
+        layer.sync?.();
+        renderer.render(layer.scene, layer.camera ?? world.camera);
+      }
+      // Background materials encode actual distance but may use a different device-depth
+      // projection. The original film draws all ordinary foreground after its backdrop.
+      if (layers.length) renderer.clear(false, true, false);
+    } finally {
+      renderer.clippingPlanes = previous;
+    }
+  }
+
+  function captureCoverage(world, ordinal, scale, coverageRadiusMeters, isNeighbor) {
     const previous = world.coverageMasks[ordinal];
     if (previous) previous.userData.valid = false;
-    if (!coverageEntries(world).length) return null;
-    const target = coverageMaskOf(world, ordinal, scale);
+    // A tighter neighbour mask never clips the colour pass or changes the occupied closure.
+    const { hardClip, impostorClip } = world.manifest.plot ?? {};
+    const planes = isNeighbor && impostorClip ? world.traversalPlanes : world.coveragePlanes;
+    const outsideClass = hostConfig.outsideCoverageClass ?? COVERAGE_CLIP_ALPHA;
+    const source = planes.length > MAX_DEPTH_PLANES ? null : usesColorDepth(world)
+      ? { texture: world.outputs[ordinal].depthTexture, camera: world.camera } : world.depthSource;
+    const entries = source ? null : coverageEntries(world);
+    const hasBackdrop = coverageBackdrops(world).length > 0;
+    if (!source && !entries.length && !hasBackdrop) return null;
+    const target = coverageMaskOf(world, ordinal, scale, !source || hasBackdrop);
     const targetPrevious = renderer.getRenderTarget(), autoClearPrevious = renderer.autoClear;
     const colorPrevious = renderer.getClearColor(new THREE.Color()), alphaPrevious = renderer.getClearAlpha();
+    const shadows = renderer.shadowMap;
+    const autoShadow = shadows.autoUpdate, shadowDirty = shadows.needsUpdate;
     try {
+      shadows.autoUpdate = shadows.needsUpdate = false;
       renderer.setRenderTarget(target);
       renderer.setClearColor(0x000000, 0);
       renderer.clear(true, true, true);
       renderer.autoClear = false;
-      const hiddenCache = new Map(), transmissionCache = new Map();
-      try {
-        if (world.manifest.plot?.hardClip) {
-          renderCoveragePass(world, coverageUnclippedMaterial, world.coveragePlanes, hiddenCache, transmissionCache, coverageRadiusMeters);
-        } else if (world.instance?.coverageClip === false) {
-          renderCoveragePass(world, coverageUnclippedMaterial, [], hiddenCache, transmissionCache, coverageRadiusMeters);
-        } else {
-          renderCoveragePass(world, coverageNearestMaterial, [], hiddenCache, transmissionCache, coverageRadiusMeters);
-          renderCoveragePass(world, coverageInsideMaterial, world.coveragePlanes ?? [], hiddenCache, transmissionCache, coverageRadiusMeters);
+      if (hasBackdrop) renderCoverageBackdrops(world, isNeighbor ? outsideClass : 1);
+      if (source) {
+        depthCoverage.draw(source.texture, source.camera, compositorConfig.coverageLogRange ?? COVERAGE_LOG_RANGE,
+          hardClip ? [] : planes, outsideClass);
+      } else {
+        const hiddenCache = new Map(), transmissionCache = new Map();
+        try {
+          const material = hardClip || !planes.length ? coverageUnclippedMaterial : coverageNearestMaterial;
+          renderCoveragePass(world, entries, material, hardClip ? world.traversalPlanes : planes,
+            hiddenCache, transmissionCache, coverageRadiusMeters);
+        } finally {
+          for (const hidden of hiddenCache.values()) for (const object of hidden) object.visible = true;
+          for (const [material, transmission] of transmissionCache) material.transmission = transmission;
         }
-      } finally {
-        for (const hidden of hiddenCache.values()) for (const object of hidden) object.visible = true;
-        for (const [material, transmission] of transmissionCache) material.transmission = transmission;
       }
     } catch (error) {
       log('warn', `"${world.id}" coverage mask skipped:`, error);
@@ -330,6 +456,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
       // shifting a different cell's mask into this ordinal, so the next frame can retry.
       return null;
     } finally {
+      shadows.autoUpdate = autoShadow; shadows.needsUpdate = shadowDirty;
       renderer.autoClear = autoClearPrevious;
       renderer.setClearColor(colorPrevious, alphaPrevious);
       renderer.setRenderTarget(targetPrevious);
@@ -343,7 +470,8 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     const adoption = world.adoption;
     if (!adoption) return;
     // Until the world is ready, track the camera it uses for its own opening shot.
-    if (!adoption.anchor || (!world.drawing && world.status !== 'ready')) {
+    const relative = adoption.relativeCameras?.has(camera);
+    if (!relative && (!adoption.anchor || (!world.drawing && world.status !== 'ready'))) {
       camera.updateMatrixWorld(true);
       const position = camera.getWorldPosition(new THREE.Vector3());
       eulerBuffer.setFromQuaternion(camera.getWorldQuaternion(quaternionBuffer), 'YXZ');
@@ -351,10 +479,11 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     }
     if (!world.drawing) return;
     const source = world.camera;
-    camera.position.copy(source.position); camera.quaternion.copy(source.quaternion);
+    if (!relative) camera.position.copy(source.position);
+    camera.quaternion.copy(source.quaternion);
     if (camera.parent) {
       camera.parent.updateMatrixWorld(true);
-      camera.parent.worldToLocal(camera.position);
+      if (!relative) camera.parent.worldToLocal(camera.position);
       camera.quaternion.premultiply(camera.parent.getWorldQuaternion(quaternionBuffer).invert());
     }
     camera.fov = source.fov; camera.aspect = source.aspect;
@@ -364,10 +493,11 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   function takeOwnership(world) {
     if (owner) suspendWorldFrame(renderer, owner.state);
     owner = world;
-    if (world.manifest?.plot?.hardClip) world.state.properties.clippingPlanes = world.coveragePlanes;
+    if (world.manifest?.plot?.hardClip) world.state.properties.clippingPlanes = world.traversalPlanes;
     beginWorldFrame(renderer, world.state, world.outputCurrent ?? outputOf(world, 0));
   }
 
+  let playerShadow;
   function createView(target, adopt, world = target) {
     return createRendererView(renderer, target.state, {
       getOutput: () => target.outputCurrent ?? outputOf(target, 0),
@@ -391,6 +521,15 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
         if (!world.collecting) return false;
         world.passes.push({ scene, camera, target: renderer.getRenderTarget() });
         return true;
+      },
+      renderScene: (scene, camera) => {
+        if (target !== world || !world.drawing || !world.playerShadow || !scene.isScene
+          || scene.overrideMaterial || !cameraUsesPlayerPose(world, camera)) return renderer.render(scene, camera);
+        const shadow = playerShadow ??= createPlayerShadow();
+        if (!shadow.configure(world.playerShadow, world.instance)) return renderer.render(scene, camera);
+        scene.add(shadow.mesh);
+        try { return renderer.render(scene, camera); }
+        finally { shadow.mesh.removeFromParent(); }
       },
       log: (level, message) => log(level, `${target.id}: ${message}`),
     });
@@ -443,14 +582,22 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   function record(manifest) {
-    const coveragePlanes = (manifest.plot ? clippingPlaneSpecs(manifest.plot.shape) : [])
+    const planesFor = shape => (shape ? clippingPlaneSpecs(shape) : [])
       .map(spec => new THREE.Plane(new THREE.Vector3(...spec.normal), spec.constant));
+    const traversalPlanes = planesFor(manifest.plot?.shape);
+    const coveragePlanes = manifest.plot?.materialShape === null ? []
+      : planesFor(manifest.plot?.materialShape ?? manifest.plot?.shape);
     const world = {
       id: manifest.id, manifest, status: 'idle', error: null, instance: null, reveal: 0, loadMs: 0,
       roots: new Set(), targets: new Set(), passes: [], preview: null,
-      coveragePasses: new Map(), coverageMasks: [], coveragePlanes, assetPrefetch: null,
+      coveragePasses: new Map(), coverageMasks: [], coveragePlanes, traversalPlanes, assetPrefetch: null,
       state: createWorldRendererState(), outputs: [], outputCurrent: null,
-      camera: new THREE.PerspectiveCamera(60, 1, 0.05, 2000),
+      camera: new THREE.PerspectiveCamera(
+        hostConfig.defaultCameraFov ?? DEFAULT_CAMERA_FOV,
+        1,
+        hostConfig.defaultCameraNear ?? DEFAULT_CAMERA_NEAR,
+        hostConfig.defaultCameraFar ?? DEFAULT_CAMERA_FAR,
+      ),
       adoptRendererParameters(parameters) {
         const changed = (parameters.antialias === true) !== (world.state.parameters.antialias === true);
         world.state.parameters = { ...parameters };
@@ -514,8 +661,8 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
         disposeScene: scene => world.roots.add(scene),
         bakeGround: (root, options) => bakeGround(world.renderer, root, options),
         // Steer cameras the world positions itself. The first one seen becomes the plot's centre.
-        followCameras: () => {
-          world.adoption = { anchor: null };
+        followCameras: ({ relativeCameras = [] } = {}) => {
+          world.adoption = { anchor: null, relativeCameras: new Set(relativeCameras) };
           // Films pose their camera with an opening shot. Record its passes
           // for batched warm-up instead of submitting the whole shot at once.
           world.collecting = !signal.aborted;
@@ -545,6 +692,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
       for (const coverageRoot of [instance.coverageScene, instance.coverageProxies].flat(Infinity)) {
         if (coverageRoot?.isScene) world.roots.add(coverageRoot);
       }
+      for (const layer of coverageBackdrops(world)) world.roots.add(layer.scene);
       signal.throwIfAborted();
       if (world.adoption) log('info', `"${world.id}" plot centred on its own camera at`, world.adoption.anchor);
       renderer.getDrawingBufferSize(sizeBuffer);
@@ -617,9 +765,12 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     if (owner) releaseRenderer();
     if (!disposed && snapshot && world.drawn && world.outputs.length) {
       dropPreview(world);
-      world.preview = snapshot(world.outputs[0]);
-      previews.add(world);
-      if (previews.size > SNAPSHOT_LIMIT) dropPreview(previews.values().next().value);
+      const limit = hostConfig.snapshotLimit ?? SNAPSHOT_LIMIT;
+      if (limit > 0) {
+        world.preview = snapshot(world.outputs[0]);
+        previews.add(world);
+        while (previews.size > limit) dropPreview(previews.values().next().value);
+      }
     }
     try { world.instance?.dispose?.(); } catch (error) { log('error', `"${world.id}" failed to dispose:`, error); }
     if (owner) releaseRenderer();
@@ -632,6 +783,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     }
     for (const mask of world.coverageMasks) mask.dispose();
     world.coverageMasks.length = 0; world.coveragePasses.clear();
+    world.depthSource = null;
     world.outputCurrent = null; world.instance = null; world.drawn = false;
     world.renderWidth = null; world.renderHeight = null;
     world.lastColorMsByOrdinal = []; world.lastCoverageMsByOrdinal = [];
@@ -648,7 +800,8 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
    * not depend on it. Returns whether anything changed.
    */
   function setMsaaSamples(samples) {
-    const next = Math.max(0, Math.min(MSAA_SAMPLES, Math.floor(samples)));
+    const maxSamples = hostConfig.msaaSamples ?? MSAA_SAMPLES;
+    const next = Math.max(0, Math.min(maxSamples, Math.floor(samples)));
     if (!Number.isFinite(next) || next === msaaSamples) return false;
     msaaSamples = next;
     for (const world of worlds.values()) {
@@ -692,8 +845,10 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     camera.updateMatrixWorld(true);
     const renderScale = frame.renderScale ?? 1;
     world.outputCurrent = outputOf(world, ordinal, renderScale);
+    world.depthSource = null;
     world.coveragePasses.clear();
     world.drawing = true;
+    world.playerShadow = frame.playerShadow;
     const colorStarted = performance.now();
     takeOwnership(world);
     try {
@@ -702,7 +857,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
         instance.resize?.(output.width, output.height);
         world.renderWidth = output.width; world.renderHeight = output.height;
       }
-      if (instance.frame) instance.frame({ ...frame, camera, renderer: world.renderer });
+      if (instance.frame) instance.frame({ ...frame, ordinal, camera, renderer: world.renderer });
       else if (world.state.animationLoop) world.state.animationLoop(frame.time * 1000);
       else world.renderer.render(instance.scene, camera);
     } catch (error) {
@@ -711,7 +866,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
       onStatus(world);
       return null;
     } finally {
-      world.outputCurrent = null; world.drawing = false;
+      world.outputCurrent = null; world.drawing = false; world.playerShadow = null;
     }
     world.drawn = true;
     world.lastColorMsByOrdinal ??= [];
@@ -719,7 +874,14 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     world.lastColorMsByOrdinal[ordinal] = performance.now() - colorStarted;
     if (frame.captureCoverage ?? frame.captureForeground) {
       const coverageStarted = performance.now();
-      captureCoverage(world, ordinal, frame.coverageScale ?? renderScale, frame.coverageRadiusMeters ?? 0);
+      const scale = frame.coverageScale ?? renderScale, radius = frame.coverageRadiusMeters ?? 0;
+      // Only adapters with immutable occluders may reuse a mask at an identical pose.
+      const mask = world.coverageMasks[ordinal];
+      const key = instance.staticCoverage ? [pose.x, pose.y, pose.z, pose.pitch, pose.heading, pose.fov,
+        camera.aspect, sizeBuffer.x, sizeBuffer.y, scale, radius, frame.qualityTier, !!frame.isNeighbor, activeCoverageKey].join('|') : null;
+      if (!key || !mask?.userData.valid || mask.userData.poseKey !== key) {
+        if (captureCoverage(world, ordinal, scale, radius, frame.isNeighbor)) world.coverageMasks[ordinal].userData.poseKey = key;
+      }
       world.lastCoverageMsByOrdinal[ordinal] = performance.now() - coverageStarted;
     } else {
       world.lastCoverageMsByOrdinal[ordinal] = 0;
@@ -730,6 +892,59 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   function coverageMask(world, ordinal = 0) {
     const target = world.coverageMasks[ordinal];
     return target?.userData.valid ? target.texture : null;
+  }
+
+  // Reuse the scenes observed in the live colour pass, including adopted film
+  // cameras. Never advance a world's animation or overwrite its live target.
+  async function captureMiniature(world, size = hostConfig.captureMiniatureSize ?? CAPTURE_MINIATURE_SIZE) {
+    const scenes = [...world.coveragePasses.keys()];
+    if (!scenes.length && world.instance?.scene) scenes.push(world.instance.scene);
+    if (!scenes.length) return null;
+    const { plot } = world.manifest;
+    const { span, pose } = miniatureView(plot);
+    const { center: origin, unitsPerMeter, yaw } = plot.frame;
+    const center = toWorldFrame({ origin, unitsPerMeter, yaw }, pose, 0);
+    const extent = span * unitsPerMeter;
+    const half = extent / 2;
+    const camera = new THREE.OrthographicCamera(-half, half, half, -half, 0.01, extent * 4);
+    camera.rotation.set(pose.pitch, center.heading, 0, 'YXZ');
+    const datum = world.instance?.groundDatum ?? world.adoption?.anchor?.y ?? 0;
+    camera.position.set(center.x, datum, center.z);
+    camera.translateZ(extent * 2);
+    const target = new THREE.WebGLRenderTarget(size, size, { internalFormat: 'RGBA8' });
+    target.isXRRenderTarget = true;
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    const pixels = new Uint8Array(size * size * 4);
+    try {
+      let read;
+      try {
+        beginWorldFrame(renderer, world.state, target);
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+        renderer.clippingPlanes = world.traversalPlanes;
+        renderer.autoClear = false;
+        renderer.setClearColor(0, 0);
+        renderer.clear();
+        for (const scene of scenes) {
+          const background = scene.background;
+          try {
+            scene.background = null;
+            renderer.render(scene, camera);
+          } finally { scene.background = background; }
+        }
+        read = renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size, pixels);
+      } finally { releaseRenderer(); }
+      await read;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const image = new ImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        const start = (size - y - 1) * size * 4;
+        image.data.set(pixels.subarray(start, start + size * 4), y * size * 4);
+      }
+      canvas.getContext('2d').putImageData(image, 0, 0);
+      return canvas;
+    } finally { target.dispose(); }
   }
 
   /** Hands the renderer back to the host; call before the host draws to the canvas. */
@@ -758,10 +973,11 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   function tick(dt, visible = []) {
+    const revealSeconds = portalConfig.revealSeconds ?? REVEAL_SECONDS;
     for (const world of worlds.values()) {
       world.visible = visible.includes(world.id);
       if (world.status === 'ready' && world.reveal < 1) {
-        world.reveal = Math.min(1, world.reveal + dt / REVEAL_SECONDS);
+        world.reveal = Math.min(1, world.reveal + dt / revealSeconds);
         if (world.reveal === 1 && world.preview) dropPreview(world);
       }
     }
@@ -772,12 +988,14 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     release([]);
     for (const world of previews) dropPreview(world);
     coverageNearestMaterial.dispose();
-    coverageInsideMaterial.dispose();
     coverageUnclippedMaterial.dispose();
+    depthCoverage.dispose();
+    playerShadow?.dispose();
   }
 
   return {
-    worlds, request, release, prefetch, draw, coverageMask, releaseRenderer, resize, tick, dispose, setMsaaSamples,
+    worlds, request, release, prefetch, draw, coverageMask, captureMiniature, releaseRenderer, resize, tick, dispose, setMsaaSamples,
+    reconfigureCoverage: configureCoverageMaterials,
     // Deprecated compatibility alias for the first portal-mask implementation.
     foregroundMask: coverageMask,
   };

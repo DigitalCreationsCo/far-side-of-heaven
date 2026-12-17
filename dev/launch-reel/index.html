@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Launch reel capture</title>
+<style>
+body{font:15px system-ui;background:#111;color:white;margin:24px}button{background:#eee;color:#111;border:0;padding:12px 18px;border-radius:6px;font-weight:600;cursor:pointer}#status{white-space:pre-line;color:#ccc}#stage{width:min(100%,960px);aspect-ratio:16/9;overflow:hidden;background:#000;position:relative}#stage iframe{position:absolute;width:var(--capture-width,1920px);height:var(--capture-height,1080px);border:0;transform-origin:top left}#thumbs{display:flex;gap:6px;flex-wrap:wrap}#thumbs img{width:160px;aspect-ratio:16/9;object-fit:cover}a{color:white}p{line-height:1.5}</style></head>
+<body><h1>Gameplay reel capture</h1><p>24 seconds · Actual game rendering · 24 frames per second · Five camera sequences</p>
+<button id="start">Capture reel</button> <button id="save" disabled>Save captured footage</button>
+<p id="status">Ready to capture.</p><div id="stage"></div><div id="thumbs"></div>
+<script type="module" src="/dev/launch-reel/capture.js"></script></body></html>

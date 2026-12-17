@@ -1,8 +1,10 @@
+import { indexRepeatedVertices } from '../../src/index-instances.js';
 // Frozen Battle by Zach Miller (millZach), MIT. upstream/film/src is the original procedural film
 // source, unmodified. This adapter keeps the battle clock essentially frozen and lets the player
 // drift through the wreck at first-person scale. pipeline-local.js and world-local.js are
 // adapter-owned derivatives that add resize/dispose contracts and time-sliced construction.
 import * as THREE from 'three';
+import { createCelestialCoverage } from '../../src/celestial-coverage.js';
 
 const OPENING_FILM_TIME = 16.5;
 const PLOT_CENTER = [38, 55], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
@@ -10,12 +12,22 @@ const PLOT_CENTER = [38, 55], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
 // Space is unbounded upstream. This circle is the adapter's human-scale plot around the opening
 // camera inside the frozen wreck; ships and fire intentionally continue far beyond it.
 export const boundary = {
+  floor: 1,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: PLOT_CENTER, radius: PLOT_RADIUS },
+  // The walkable cell is not a material closure: entire ships and celestial bodies
+  // have authored depth outside this human-scale circle.
+  materialShape: 'unbounded',
 };
 
 // Frozen Battle is entirely procedural: there are no byte assets for the outer preload ring.
 export const preload = [];
+
+// Keep the authored eight-pixel rounding for capped film buffers. Otherwise the
+// geometry pass and the compositor share the exact pixel grid, even at odd sizes.
+function filmSize(value, scale) {
+  return scale === 1 ? value : Math.round(value * scale / 8) * 8;
+}
 
 function qualityTierName(tier) {
   return typeof tier === 'string' ? tier : tier?.name ?? 'high';
@@ -52,8 +64,8 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   const outputSize = renderer.getDrawingBufferSize(new THREE.Vector2());
   const internalCap = critical ? 560 : economy ? 820 : mobile ? 1120 : 1440;
   const internalScale = Math.min(1, internalCap / Math.max(1, outputSize.x));
-  const internalWidth = Math.max(320, Math.round(outputSize.x * internalScale / 8) * 8);
-  const internalHeight = Math.max(180, Math.round(outputSize.y * internalScale / 8) * 8);
+  const internalWidth = Math.max(320, filmSize(outputSize.x, internalScale));
+  const internalHeight = Math.max(180, filmSize(outputSize.y, internalScale));
   const pipeline = createFrozenPipeline(renderer, internalWidth, internalHeight, {
     msaa: critical || economy ? 0 : 2,
   });
@@ -72,7 +84,7 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   // static, so bake ordinary ship/fleet transforms once and collapse exact geometry/material matches.
   // Ballistic debris remains GPU-instanced because its positions are shader-generated; its density is
   // quality-scaled separately. This is the difference between a cinematic scene graph and realtime.
-  prepareBallisticDebrisLod(world.debris.group);
+  prepareBallisticDebrisLod(world.debris.group, T_FREEZE);
   applyBallisticDebrisDensity(world.debris.group, constructionTier);
 
   const staticRoots = new Set(world.staticRoots);
@@ -87,6 +99,9 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
     cellSize: 384,
     lod: { center: PLOT_CENTER, radius: PLOT_RADIUS, focalPixels: 700 },
   });
+  indexRepeatedVertices(staticBatch.group);
+  indexRepeatedVertices(world.debris.group);
+  await breathe();
   applyStaticDetailLevel(staticBatch.group, constructionTier);
   console.debug('[frozen-battle] static scene baked', staticBatch.stats);
 
@@ -103,6 +118,7 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   const forward = new THREE.Vector3(), aim = new THREE.Vector3();
   let liveTier = constructionTier;
   let shadowsFrozen = false;
+  let cachedView;
 
   function hostView() {
     camera.getWorldDirection(forward);
@@ -118,27 +134,54 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
     };
   }
 
+  // The ringed planet is ray-traced in the sky shader, not a mesh. Give its actual
+  // sphere and ring intersections a coverage layer rather than marking the sky box solid.
+  const sky = world.sky.uniforms;
+  const celestial = createCelestialCoverage({
+    center: sky.uCenter.value, radius: sky.uRadius.value,
+    ring: { axis: sky.uAxis.value, inner: 1.24, outer: 2.36,
+      texture: sky.uRing.value, pixelAngle: sky.uPixel },
+  });
   return {
-    coverageClip: false,
+    scene: world.scene,
+    coverageDepthPass: world.scene,
+    coverageScene: world.scene,
+    staticCoverage: true,
+    staticImpostor: true,
+    coverageBackdrops: [{ scene: celestial.scene, camera: pipeline.camera, coverageClass: celestial.coverageClass }],
     coverageExclude: [world.sky.mesh],
     resize(width, height) {
       const cap = liveTier === 'critical' ? 560 : liveTier === 'low' ? 820 : liveTier === 'balanced' ? 1120 : 1440;
       const scale = Math.min(1, cap / Math.max(1, width));
-      const nextWidth = Math.max(320, Math.round(width * scale / 8) * 8);
-      const nextHeight = Math.max(180, Math.round(height * scale / 8) * 8);
-      // Resize only on meaningful quantized changes. Post-target churn costs more than a few percent
-      // of intermediate resolution during adaptive-quality transitions.
-      if (Math.abs(nextWidth - pipeline.width) / pipeline.width > 0.08
+      const nextWidth = Math.max(320, filmSize(width, scale));
+      const nextHeight = Math.max(180, filmSize(height, scale));
+      // At full scale match the output grid exactly so an unaligned width cannot
+      // force a second geometry pass. Retain the resize deadband above the cap.
+      if ((scale === 1 && (pipeline.width !== nextWidth || pipeline.height !== nextHeight))
+        || Math.abs(nextWidth - pipeline.width) / pipeline.width > 0.08
         || Math.abs(nextHeight - pipeline.height) / pipeline.height > 0.08) {
+        cachedView = null;
         pipeline.resize(nextWidth, nextHeight);
       }
     },
-    frame({ time, qualityTier }) {
-      liveTier = qualityTierName(qualityTier ?? liveTier);
+    frame({ time, qualityTier, ordinal, captureCoverage, isNeighbor, playerShadow }) {
+      const tier = qualityTierName(qualityTier ?? liveTier);
+      // Every pass up to grading is deterministic for this held instant. The pipeline
+      // is shared between cells, so only its most recent view can be reused.
+      const view = [ordinal, tier, camera.fov, camera.aspect, ...camera.matrixWorld.elements,
+        !!captureCoverage, !!isNeighbor, playerShadow?.clearance, playerShadow?.floor].join('|');
+      if (view === cachedView) {
+        pipeline.present(time);
+        return;
+      }
+      cachedView = null;
       // The battle is intentionally held at one exact instant. Camera-dependent fire sorting and
       // depth uniforms are refreshed in prepare(); ship positions and battle events do not advance.
-      applyStaticDetailLevel(staticBatch.group, liveTier);
-      applyBallisticDebrisDensity(world.debris.group, liveTier);
+      if (liveTier !== tier) {
+        liveTier = tier;
+        applyStaticDetailLevel(staticBatch.group, liveTier);
+        applyBallisticDebrisDensity(world.debris.group, liveTier);
+      }
       const rasterQuality = {
         critical: { aoSamples: 0, volumeSteps: 16 },
         low: { aoSamples: 6, volumeSteps: 24 },
@@ -146,6 +189,7 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
         high: { aoSamples: 14, volumeSteps: 40 },
       }[liveTier] ?? { aoSamples: 14, volumeSteps: 40 };
       pipeline.render(world, hostView, { samples: 1, time, ...rasterQuality });
+      cachedView = view;
       if (!shadowsFrozen) {
         // Upstream re-renders a full shadow pass every film sample because the sun is jittered for
         // soft shadows. Interactive samples=1 does not use that jitter, and the held battle pose is

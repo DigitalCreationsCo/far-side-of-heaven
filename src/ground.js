@@ -29,9 +29,10 @@ const materialHeight = new THREE.ShaderMaterial({
  * @param options.top / options.bottom highest and lowest surface to consider, in world units
  * @param options.resolution samples per side (default 1024)
  * @param options.fallback height returned outside the bounds or where nothing was drawn
- * @returns groundAt(x, z): height of the topmost surface, bilinearly interpolated
+ * @param options.asyncReadback allow the GPU transfer to overlap other world frames
+ * @returns groundAt(x, z), or a promise for it when using asynchronous readback
  */
-export function bakeGround(renderer, root, { bounds, top, bottom, resolution = 1024, fallback = 0 }) {
+export function bakeGround(renderer, root, { bounds, top, bottom, resolution = 1024, fallback = 0, asyncReadback = false }) {
   const { minX, maxX, minZ, maxZ } = bounds ?? {};
   if (![minX, maxX, minZ, maxZ, top, bottom].every(Number.isFinite) || maxX <= minX || maxZ <= minZ || top <= bottom) {
     throw new Error('[ground] bakeGround needs finite bounds { minX < maxX, minZ < maxZ } and top > bottom');
@@ -42,9 +43,10 @@ export function bakeGround(renderer, root, { bounds, top, bottom, resolution = 1
   camera.up.set(0, 0, -1);
   camera.lookAt(camera.position.x, bottom, camera.position.z);
   const scene = root.isScene ? root : new THREE.Scene();
-  const parent = root.parent, heights = new Float32Array(resolution * resolution * 4);
+  const parent = root.parent, pixels = new Float32Array(resolution * resolution * 4);
   const overridePrevious = scene.overrideMaterial, backgroundPrevious = scene.background, targetPrevious = renderer.getRenderTarget();
   const clearColorPrevious = renderer.getClearColor(new THREE.Color()), clearAlphaPrevious = renderer.getClearAlpha();
+  let pending;
   try {
     if (!root.isScene) scene.add(root);
     scene.overrideMaterial = materialHeight; scene.background = null;
@@ -52,17 +54,32 @@ export function bakeGround(renderer, root, { bounds, top, bottom, resolution = 1
     renderer.setClearColor(new THREE.Color(NO_GROUND, 0, 0), 1);
     renderer.clear();
     renderer.render(scene, camera);
-    renderer.readRenderTargetPixels(target, 0, 0, resolution, resolution, heights);
+    if (asyncReadback && renderer.readRenderTargetPixelsAsync) {
+      pending = renderer.readRenderTargetPixelsAsync(target, 0, 0, resolution, resolution, pixels);
+    } else {
+      renderer.readRenderTargetPixels(target, 0, 0, resolution, resolution, pixels);
+    }
   } finally {
     scene.overrideMaterial = overridePrevious; scene.background = backgroundPrevious;
     if (!root.isScene) { if (parent) parent.add(root); else scene.remove(root); }
     renderer.setClearColor(clearColorPrevious, clearAlphaPrevious);
     renderer.setRenderTarget(targetPrevious);
-    target.dispose();
+    if (!pending) target.dispose();
+  }
+  // Never keep the shared renderer bound to the bake scene while waiting for the GPU.
+  const finish = () => heightSampler(pixels, resolution, fallback, bounds);
+  return pending ? pending.then(finish).finally(() => target.dispose()) : finish();
+}
+
+function heightSampler(pixels, resolution, fallback, { minX, maxX, minZ, maxZ }) {
+  // Only red contains heights. Retain 4 MiB instead of 16 MiB for a 1024² field.
+  const heights = new Float32Array(resolution * resolution);
+  for (let i = 0; i < heights.length; i++) {
+    heights[i] = pixels[i * 4];
   }
   // Row 0 of the read-back is the bottom of the image, which the camera's up vector maps to maxZ.
   const sample = (column, row) => {
-    const height = heights[(row * resolution + column) * 4];
+    const height = heights[row * resolution + column];
     return height <= NO_GROUND / 2 ? fallback : height;
   };
   return function groundAt(x, z) {

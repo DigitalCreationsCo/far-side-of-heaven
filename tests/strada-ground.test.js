@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { roadPoint, groundPoint, heading } from '../worlds/strada/upstream/src/route.js';
 import { socketHeight } from '../worlds/strada/upstream/src/verge-ground.js';
-import { stradaWalkingGroundHeight } from '../worlds/strada/world.js';
+import { createBoundaryPlot } from '../src/boundaries.js';
+import { boundary, stradaWalkingGroundHeight } from '../worlds/strada/world.js';
 
 const survey = { roadPoint, groundPoint, heading, socketHeight };
 
@@ -25,4 +26,13 @@ describe('Strada walking ground adaptation', () => {
     expect(stradaWalkingGroundHeight(survey, 866, 12)).toBe(0);
     expect(stradaWalkingGroundHeight(survey, 1000, -20)).toBe(0);
   });
+});
+
+it('keeps the original walking closure but gives the forested landscape full material depth', () => {
+  const plot = createBoundaryPlot(boundary, { unitsPerMeter: 1 });
+  expect(plot.shape.width).toBe(90);
+  expect(plot.shape.depth).toBe(650);
+  expect(plot.materialShape).toBeNull();
+  expect(plot.impostorClip).toBe(true);
+  expect(plot.hardClip).toBe(false);
 });

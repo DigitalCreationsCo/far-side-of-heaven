@@ -11,6 +11,7 @@ constructed. Do not import the upstream scene at module top level merely to comp
 
 ```js
 export const boundary = {
+  floor: 0,
   plot: { center: [0, 0], yaw: 0 },
   shape: { type: 'rect', center: [0, 0], width: 180, depth: 120, rotation: 0 },
 };
@@ -25,7 +26,7 @@ export async function create(ctx) {
 }
 ```
 
-All boundary coordinates are in the world's own scene units. Convert metres with `unitsPerMeter`; one
+All boundary coordinates are in the world's own scene units, except the shared `floor` level. Convert metres with `unitsPerMeter`; one
 metre is one metre in the shared walk, regardless of how large a scene unit is in a particular world.
 
 ## `plot`
@@ -58,8 +59,23 @@ than hiding rotation inside scene-space coordinates.
 
 ## `shape`
 
-`shape` is the material portal boundary. It describes where this world's material geometry is allowed
-to exist for compositing. It is not a gameplay wall and not merely a visual fade curve.
+`shape` is the traversal portal envelope, and the default material coverage envelope. It determines
+where a cell ends and a crossing occurs; it is not necessarily the full extent of its visible geometry.
+
+Optional `materialShape` uses the same rectangle/circle schema to describe a different finite visual
+envelope. For a world with genuinely unbounded **solid** authored scenery (e.g. orbital fleets and
+celestial bodies), set `materialShape: 'unbounded'`. That removes artificial material classification
+planes, not the traversal edge. Only actual covered pixels contribute material depth. A sky shell
+never becomes an occluder. `hardClip` always uses the traversal shape and cannot be combined with
+a separate material envelope.
+
+Set `impostorClip: true` when a world needs an extended live material envelope but should show
+only its traversal footprint from neighbouring cells. The compositor classifies exterior surfaces
+from the actual sampled depth for that neighbour. It retains the full occupied material envelope,
+including its original colour raster. This option also suppresses neighbouring exterior fallback.
+It defaults to false and leaves every other closure rule in place. Strada uses it for its surrounding
+valley and distant mountains. For a space world, the foreground can retain its full hull silhouettes
+while the celestial backdrops supply their own exterior class.
 
 ### Rectangle
 
@@ -96,19 +112,24 @@ Movement distances are measured in metres from the plot centre along the plot ax
 rectangle/circle edge. They may differ by direction. Discovery is separate from crossing:
 
 ```text
-range = min(30 m, 0.8 × neighbouring footprint diameter)
-weight = smoothstep(0, range, range - distance to neighbouring footprint)
+range = max(30 m, 0.2 × occupied plot centre-to-edge distance)
+inside = distance to the relevant traversal seam <= range
+weight = smoothstep(0, 250 ms, elapsed since entering range)
 ```
 
-Diameter is the circle's full diameter or the rectangle's diagonal, in metres. Approach and
-retreat use the same fade; neither the current plot's size nor standing still changes it. For a
-diagonal neighbour, distance to the relevant grid corner also bounds the fade so mismatched plots
-don't expose remote corners. Once the old layer is out of range, the host releases it unless another
-cell still needs the same world instance.
+At 80% progress from the occupied plot's centre to an edge, or within 30 metres of it (whichever
+is reached first), the neighbour begins its time-based reveal. The first presentable raster
+gates the reveal when construction is not finished. Retreating beyond the same threshold starts
+a 250 ms fade-out; stopping does not interrupt either fade, and changing direction reverses it
+from its current opacity. After crossing, the same rule applies using the entered plot's edges.
+Diagonal discovery measures distance to the connecting corner against the smaller adjacent band.
+Rounded or unequal footprints may leave gaps in the grid seam; coverage, not the discovery gate,
+determines which geometry is visible there. The host releases an old layer only after its geometry
+fade and any active sky transition finish, unless another cell still needs the instance.
 
 Movement resolves the first seam hit by the step. Open edges connect along their full length:
 when a neighbour enters range, its edge is aligned to the player's relative position along the
-approach edge. That placement is then fixed while the neighbour can be seen. Camera motion, distance
+approach edge. That placement is then fixed while the neighbour can be seen. Camera motion, edge-triggered
 fades and entry all use the same translation in metres. Crossing does not snap the arrival pose or
 move the departing plot, and an immediate reversal uses the same placement. Once the plot leaves
 the geometry and sky ranges, a later approach can pick a new placement before reveal. On unequal
@@ -145,7 +166,7 @@ The host may fetch or construct a neighbouring world before the fade starts. The
 impostor until occupied, and starts a 250 ms reveal from its first presentable raster. Crossing
 promotes the new world to live without restarting its reveal and demotes the old one to an impostor.
 Where several neighbours are in range, the raster budget favours the sky-transition partner
-inside the band and a neighbour in the player's viewing direction elsewhere.
+during the timed sky shift and a neighbour in the player's viewing direction elsewhere.
 
 ## Compositing semantics
 
@@ -153,37 +174,54 @@ Material geometry is portal-accurate by default:
 
 1. Overlapping valid material is ordered by distance along the view in metres, regardless of which
    world the player occupies. Nearer geometry can cover more distant ships in the occupied world.
-2. Neighbour geometry is clipped by that neighbour's own boundary shape unless the adapter explicitly
-   declares unclipped exterior material with `coverageClip: false`.
+2. Finite material envelopes classify fragments as inside or exterior. The traversal envelope
+   is independent. Unbounded material envelopes encode actual solid surfaces without an artificial
+   cylinder or rectangle. Ray-traced celestial surfaces use their real distance in the occupied world.
+   A backdrop with the shared celestial coverage class is exterior when the cell is a neighbour.
+   It contributes only if that world's adapter explicitly enables neighbouring exterior fallback.
 3. The occupied cell wins equal-depth ties immediately after crossing. A material's
    opacity still follows the cell's fade, so a partially faded wall only partially occludes.
 4. Sky, scene backgrounds, particles, fog volumes, and other non-material atmosphere should be excluded
-   from material coverage. The sky blend spans 10 m on each side of a traversable seam, with equal
-   sky weights at the crossing. It uses distance to the full open edge or the authored opening,
-   not the geometry discovery fade. At corners the most recently crossed seam stays paired until
-   you leave its band.
-5. Outside-only material is an exterior fallback, not sky. Only the occupied cell can fill gaps
-   behind valid portal geometry with that material. At the crossing, the old exterior ground
-   disappears even if the old in-bound geometry and sky are still fading.
+   from material coverage. The 1.9-second eased sky transition starts at a traversed seam, not before,
+   and completes independently of movement. Reversing the seam preserves the current sky mixture.
+5. Outside-only material is an exterior fallback, not sky. The occupied world's exterior fills gaps
+   behind valid portal geometry. Opted-in neighbouring exterior scenery can replace that fallback on
+   any covered ray, ordered by real depth amongst exterior fallback surfaces, but it cannot obscure
+   material within the visual envelope. There is no view-direction clipping plane.
 
-This means a boundary must not include fake geometry inside its declared shape. If a city or forest
-visibly extends beyond its plot edge only because the boundary was measured incorrectly, fix the
-boundary. If large opaque scenery intentionally continues beyond the walkable plot — open ocean,
-storm water, canyon walls, or an orbital fleet — use `coverageClip: false` so it remains visible and
-continues to occlude skies instead of becoming a clipped silhouette.
+If the traversal edge is correct but the material envelope is too small, expand `materialShape`
+without changing the traversal edge. Use `'unbounded'` when the authored solids must participate
+in true depth ordering at all distances. Keep `coverageClip: false` for exterior scenery that
+should remain a fallback rather than compete with core geometry. With `impostorClip: true`,
+the neighbouring cell exports only material inside its traversal shape.
 
 ## Floor alignment
 
-The host uses one camera elevation in metres for all visible cells. An adapter may return a finite
-`groundDatum` in local scene units to define which authored floor aligns with atlas elevation zero.
-The default is scene `y = 0` for ordinary adapters and the adopted opening eye height minus 1.7 m
-for camera-driven worlds. Choose a fixed datum at the intended seam, not the spawn camera or a moving
-player sample. `groundAt(x, z)` sets walking elevation only in the occupied cell; flying or walking
-uphill moves the shared eye, not the neighbouring world. Non-flat edges still need compatible
+The host uses one camera elevation in metres for all visible cells. Each adapter declares
+`boundary.floor`, a shared altitude level. Level 0 is the common ground reference. Level 1 is
+64 m higher (`FLOOR_HEIGHT_METERS` in `src/transitions.js`). Omitted floors default to 0.
+
+| Floor | Worlds |
+| --- | --- |
+| 0 | Canopy Passage, FreeBlock, Seijaku, Strada, Sublevel Studio, The Narrows, Vespera |
+| 1 | Frozen Battle, Lanternfall |
+
+An adapter may return a finite `groundDatum` in local scene units to select the authored surface
+that maps to its declared level. The default is scene `y = 0` for ordinary adapters and the adopted
+opening eye height minus the host eye height for camera-driven worlds. Choose a fixed datum at the
+intended seam. `groundAt(x, z)` supplies a local floor collision surface only in the occupied cell.
+Floorless space omits this sampler. Its reference altitude sets the initial view without creating a
+collision surface. A new spawn or restored local lift is based on the declared level. Crossing a
+seam preserves the player's absolute altitude in atlas metres, subject to existing floor collisions.
+`shadowGroundAt(x,z)` may override the shadow receiver height or return null where there is no
+solid floor (for example water); `shadowGroundAt: false` disables the contact shadow entirely. Non-flat edges still need compatible
 authored floor profiles or ramps. A datum does not flatten geometry or add wall/prop collision.
 
 Strada uses its south entrance walking surface as the datum, not its lake plane roughly 59 m
 below. This aligns that entrance without moving its road, lake, or other edges during traversal.
+The Narrows uses its lake surface at scene zero. Seijaku and Sublevel Studio use their authored
+ground-level surfaces. Both orbital battles retain their authored opening camera views when starting
+on floor 1.
 Canopy Passage's north/south trail is near scene zero; the east/west forest banks sit several
 metres higher at the edge centres and would need authored connectors for step-free side crossings.
 
@@ -197,7 +235,9 @@ return {
   coverageExclude: [skyMesh, horizonCards],
   coverageScene: simplifiedOccluderScene,
   coverageProxies: [waterProxyScene],
+  coverageBackdrops: [{ scene: celestialCoverageScene, camera: farCamera, coverageClass, sync }],
   coverageClip: true,
+  coverageFromDepth: true,
   dispose,
 };
 ```
@@ -213,20 +253,32 @@ The host already omits BackSide sky shells, scene backgrounds, points/lines/spri
 transparent decorative materials, and alpha-tested cutout cards. Alpha-tested foliage is omitted because
 a plain depth override would treat each transparent leaf card as a solid triangle and erase large parts
 of neighbouring worlds. If a dense canopy is a major occluder, represent it with a coarse proxy rather
-than relying on individual leaf cards.
+than relying on individual leaf cards. Non-depth-writing overlays and custom attribute-driven
+GPU instances without standard instance matrices are also excluded from the generic depth override;
+use coverage proxies for any large occluders among them.
 
 ### `coverageClip`
 
-`coverageClip` defaults to `true`, meaning material coverage outside the declared shape is outside-only
-and is not composited as valid portal geometry. Set `coverageClip: false` when substantial opaque visual
-material intentionally continues beyond the walkable plot and must still occlude sky, moons, and lower
-worlds. Typical examples are an ocean surrounding a floating island, a storm lake extending beyond a
-canoe plot, or spacecraft kilometres outside an empty space plot.
+`coverageClip` defaults to `true`: the occupied plot may use exterior scenery as a fallback,
+but neighbouring plots contribute only their in-bound material. Set `coverageClip: false` for
+surrounding scenery that should stay behind all core material, such as distant landscape. This
+enables depth-ordered exterior fallback, without directional cuts. For real solids beyond the
+traversal edge, use the independent `materialShape` instead.
+`hardClip` still takes precedence and physically clips colour and coverage to the plot.
 
-This setting does not change depth ordering. It only controls whether the boundary clips coverage,
-and `hardClip` takes precedence. Do not use
-it to paper over an incorrectly measured boundary, and do not use it merely as a performance switch,
-even though the unclipped path needs one depth pass instead of two.
+### `coverageFromDepth`
+
+Opt-in for an adapter with an unbounded material envelope whose final color raster is drawn
+by the host perspective camera directly into the output, with ordinary device depth and a
+depthless sky. Instead of approximating material with a second mesh override, the host samples
+the actual color depth attachment and encodes its eye-space depth into the portal mask.
+Consequently shader-displaced hills, instanced trees, alpha-tested foliage, and their actual holes
+are represented at the same pixel resolution as the color image. Strada uses this path: its
+90 m walking corridor does not define the material extent of its surrounding terrain.
+
+Do not opt in when the color output is a post-process pass, uses multiple camera-depth ranges,
+or contains depth-writing decorative sky geometry. Those adapters should use the standard
+coverage annotations instead. Finite material envelopes retain their normal classification pass.
 
 ### `coverageProxies`
 
@@ -236,6 +288,21 @@ override cannot reproduce — for example a small input plane procedurally expan
 A flat or low-poly proxy at the mean surface is usually sufficient for portal compositing.
 
 Unlike `coverageScene`, these proxies do not replace ordinary scene coverage. Keep them cheap and few.
+
+### `coverageBackdrops`
+
+An array of custom coverage scenes rendered before ordinary foreground coverage. Each layer can
+supply its own camera and a `sync()` callback to match the just-drawn color raster. These layers
+are for depth-bearing celestial or other shader-generated distant material, not decorative sky.
+Use the shared celestial coverage helpers for analytic spheres, rings and shader-displaced bodies.
+Pass the helper's `coverageClass` uniform on the backdrop layer and share it with its displaced
+satellite proxies. The host sets the class to solid while occupied and exterior while neighbouring.
+Leave exterior fallback disabled for worlds whose planetary scenery should stay local. The exterior
+class prevents those pixels from appearing through either the neighbour material mask or its sky mask.
+The coverage shader writes logarithmically packed eye-space depth. The host clears the device
+depth before ordinary foreground capture to reproduce authored layered cameras. For camera-relative
+far scenes, call `followCameras({ relativeCameras: [farCamera] })` and position the objects relative to
+the host eye; the host adopts orientation and FOV without applying the eye translation twice.
 
 ### `coverageScene`
 
@@ -252,6 +319,7 @@ material coverage.
 `npm run check:worlds` validates that:
 
 - `boundary` exists in each registered `world.js`;
+- optional `floor` is finite and optional `impostorClip` is boolean;
 - the shape is a finite rect or circle;
 - rect width/depth and circle radius are positive;
 - the plot centre lies inside the shape;

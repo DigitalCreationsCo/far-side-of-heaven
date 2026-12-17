@@ -1,12 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0c0f14">
+  <meta name="theme-color" content="#101211">
+  <script>try { if (localStorage.getItem('fsoh-theme') === 'light') { document.documentElement.dataset.theme = 'light'; document.querySelector('meta[name="theme-color"]').content = '#ffffff'; } } catch {}</script>
   <meta name="description" content="Far Side Of Heaven: one walkable world stitched from three.js worlds made by different builders.">
   <link rel="icon" href="data:,">
   <title>Far Side Of Heaven</title>
+  <link rel="preload" href="./src/fonts/die-grotesk-b-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./src/fonts/die-grotesk-b-medium.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./src/hud.css">
   <!-- Every world imports the same three.js. `three` resolves to a thin wrapper whose WebGLRenderer
        is the host's shared renderer; see src/three-shared.js. -->

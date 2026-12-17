@@ -4,10 +4,11 @@
 import {
   bandsOf, distancesInPlot, distancesToCellSeams, edgesOf, metersFromNormalised, normalisedFromMeters, seamIsOpen, usesFullEdge,
 } from './boundaries.js';
+import { CONFIG } from './config.js';
 
-export const BAND_METERS = 24;          // generic atlas default; the host supplies its padded edge width
-export const EYE_HEIGHT_METERS = 1.7;   // the player's eye height in every world
-const BAND_MAX_FRACTION = 0.45;         // a band never covers more than this share of a world's half size
+export const BAND_METERS = CONFIG.portal.bandMeters;          // generic atlas default; the host supplies its padded edge width
+export const EYE_HEIGHT_METERS = CONFIG.position.eyeHeightMeters;   // the player's eye height in every world
+export const BAND_MAX_FRACTION = CONFIG.portal.bandMaxFraction;         // a band never covers more than this share of a world's half size
 
 /** Deterministic 32-bit hash of a cell. Negative coordinates are ordinary cells. */
 export function hashCell(i, j, salt = 0) {
@@ -39,7 +40,10 @@ export function similarity(worldA, worldB) {
   return shared / (tagsA.size + tagsB.size - shared);
 }
 
-export const bandMetersOf = halfSize => Math.min(BAND_METERS, halfSize * BAND_MAX_FRACTION);
+export const bandMetersOf = (halfSize, {
+  bandMeters = CONFIG.portal.bandMeters,
+  bandMaxFraction = CONFIG.portal.bandMaxFraction,
+} = {}) => Math.min(bandMeters, halfSize * bandMaxFraction);
 
 /**
  * Assigns a world to every cell of an infinite grid.
@@ -364,11 +368,11 @@ function blendAxis(coordinate, index, distances, bands, enteredFrom, oneSided, l
  * arrives over the current world's outer edge, then the departed world fades through the entered
  * world's outer edge. The four low/high combinations are the compositor's slots.
  */
-export function blendAt(position, plotAt, bandMeters, enteredFrom, oneSided = false) {
+export function blendAt(position, plotAt, bandMeters, enteredFrom, oneSided = CONFIG.portal.oneSided, bandOptions = {}) {
   const plot = plotAt(position.i, position.j);
   const own = metersFromNormalised(position.u, position.v, plot);
   const distances = oneSided ? distancesToCellSeams(plot, own.x, own.z) : distancesInPlot(plot, own.x, own.z);
-  const legacyBand = typeof plot === 'number' ? bandMetersOf(plot) : undefined;
+  const legacyBand = typeof plot === 'number' ? bandMetersOf(plot, bandOptions) : undefined;
   const bands = bandsOf(plot, bandMeters ?? legacyBand);
   const axisX = blendAxis(position.u, position.i, distances, bands, enteredFrom?.i, oneSided, 'west', 'east');
   const axisZ = blendAxis(position.v, position.j, distances, bands, enteredFrom?.j, oneSided, 'north', 'south');
@@ -384,14 +388,16 @@ export function blendAt(position, plotAt, bandMeters, enteredFrom, oneSided = fa
 }
 
 /** Maps a player position in a world's plot (metres, heading) to that world's own coordinates. */
-export function toWorldFrame(world, meters, headingRadians, liftMeters = 0, groundAt = null) {
+export function toWorldFrame(world, meters, headingRadians, liftMeters = 0, groundAt = null, {
+  eyeHeightMeters = CONFIG.position.eyeHeightMeters,
+} = {}) {
   const unitsPerMeter = world.unitsPerMeter ?? 1, yaw = world.yaw ?? 0, [originX, originZ] = world.origin ?? [0, 0];
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   const x = originX + (meters.x * cos + meters.z * sin) * unitsPerMeter;
   const z = originZ + (-meters.x * sin + meters.z * cos) * unitsPerMeter;
   const ground = groundAt ? groundAt(x, z) : 0;
   return {
-    x, z, y: (Number.isFinite(ground) ? ground : 0) + (EYE_HEIGHT_METERS + liftMeters) * unitsPerMeter,
+    x, z, y: (Number.isFinite(ground) ? ground : 0) + (eyeHeightMeters + liftMeters) * unitsPerMeter,
     heading: headingRadians + yaw,
   };
 }

@@ -2,42 +2,58 @@ import {
   bandsOf, distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION, metersFromNormalised,
 } from './boundaries.js';
 import { movementDelta } from './atlas.js';
+import { neighborRangeMeters } from './transitions.js';
+import { CONFIG } from './config.js';
 
 // Used by older callers that need a small loading margin. Boundary plots are
 // authoritative for runtime movement, transitions and streaming.
-export const EDGE_METERS = 1.2;
+export const EDGE_METERS = CONFIG.streaming.edgeMeters;
 export const TRANSITION_OUTER_FRACTION = EDGE_FADE_FRACTION;
-export const PRELOAD_LEAD_METERS = 120;
-export const PRELOAD_EDGE_FRACTION = 0.8;
-export const ASSET_PREFETCH_LEAD_METERS = 180;
-export const ASSET_PREFETCH_EDGE_FRACTION = 0.95;
-export const MAX_RESIDENT_WORLDS = 3;
-export const MAX_ASSET_PREFETCH_WORLDS = 2;
+export const PRELOAD_LEAD_METERS = CONFIG.streaming.preloadLeadMeters;
+export const PRELOAD_EDGE_FRACTION = CONFIG.streaming.preloadEdgeFraction;
+export const ASSET_PREFETCH_LEAD_METERS = CONFIG.streaming.assetPrefetchLeadMeters;
+export const ASSET_PREFETCH_EDGE_FRACTION = CONFIG.streaming.assetPrefetchEdgeFraction;
+export const MAX_RESIDENT_WORLDS = CONFIG.streaming.maxResidentWorlds;
+export const MAX_ASSET_PREFETCH_WORLDS = CONFIG.streaming.maxAssetPrefetchWorlds;
 export const plotOfWorld = manifest => manifest?.plot ?? manifest?.halfSize;
-export const plotRadius = manifest => Math.max(...Object.values(edgesOf(plotOfWorld(manifest)))) + EDGE_METERS;
+export const plotRadius = (manifest, edgeMeters = CONFIG.streaming.edgeMeters) =>
+  Math.max(...Object.values(edgesOf(plotOfWorld(manifest)))) + edgeMeters;
 
 /**
  * Positional scene preload begins well before the visual fade. The lead is capped both in meters
  * and as a fraction of the plot so small worlds do not end up with every neighbour permanently
- * resident. At sprint speed, 120m buys about ten seconds for construction, compile and upload.
+ * resident. Measure the lead before the new reveal threshold (not before the seam): at sprint
+ * speed, 120m buys about ten seconds for construction, compile and upload.
  */
-export function preloadDepths(manifest) {
+export function preloadDepths(manifest, {
+  preloadLeadMeters = CONFIG.streaming.preloadLeadMeters,
+  preloadEdgeFraction = CONFIG.streaming.preloadEdgeFraction,
+  portalConfig = CONFIG.portal,
+} = {}) {
   const plot = plotOfWorld(manifest);
   const edges = edgesOf(plot), bands = bandsOf(plot);
   const depths = {};
   for (const side of ['west', 'east', 'north', 'south']) {
-    depths[side] = Math.max(bands[side], Math.min(PRELOAD_LEAD_METERS, edges[side] * PRELOAD_EDGE_FRACTION));
+    const revealDepth = neighborRangeMeters(plot, ...directions[side], portalConfig);
+    depths[side] = Math.max(bands[side], Math.min(revealDepth + preloadLeadMeters, edges[side] * preloadEdgeFraction));
   }
   return depths;
 }
 
 /** Outer byte-fetch ring. This warms the worker cache before any scene construction is allowed. */
-export function assetPrefetchDepths(manifest) {
+export function assetPrefetchDepths(manifest, {
+  assetPrefetchLeadMeters = CONFIG.streaming.assetPrefetchLeadMeters,
+  assetPrefetchEdgeFraction = CONFIG.streaming.assetPrefetchEdgeFraction,
+  preloadLeadMeters = CONFIG.streaming.preloadLeadMeters,
+  preloadEdgeFraction = CONFIG.streaming.preloadEdgeFraction,
+  portalConfig = CONFIG.portal,
+} = {}) {
   const plot = plotOfWorld(manifest);
-  const edges = edgesOf(plot), preload = preloadDepths(manifest);
+  const edges = edgesOf(plot), preload = preloadDepths(manifest, { preloadLeadMeters, preloadEdgeFraction, portalConfig });
   const depths = {};
   for (const side of ['west', 'east', 'north', 'south']) {
-    depths[side] = Math.max(preload[side], Math.min(ASSET_PREFETCH_LEAD_METERS, edges[side] * ASSET_PREFETCH_EDGE_FRACTION));
+    const revealDepth = neighborRangeMeters(plot, ...directions[side], portalConfig);
+    depths[side] = Math.max(preload[side], Math.min(revealDepth + assetPrefetchLeadMeters, edges[side] * assetPrefetchEdgeFraction));
   }
   return depths;
 }
@@ -99,25 +115,35 @@ function directionalCandidates(atlas, position, depths, movement) {
  * positional preload candidate. main.js further rasterizes at most two layers, so cheap residency
  * does not imply a full-scene render every frame.
  */
-export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WORLDS, placement } = {}) {
+export function createStreamingPlan(atlas, {
+  maxResidentWorlds,
+  placement,
+  streamingConfig = CONFIG.streaming,
+  portalConfig = CONFIG.portal,
+} = {}) {
   const movement = createDirectionalTracker(atlas, placement);
   return function plan(position, blend, rasterNeighbor, departingOutsideRange) {
+    const limit = maxResidentWorlds ?? streamingConfig.maxResidentWorlds ?? MAX_RESIDENT_WORLDS;
     const { i, j } = position;
     const current = atlas.worldAt(i, j);
     const movementSample = movement(position);
     const ids = [];
     const add = id => {
-      if (id && !ids.includes(id) && ids.length < maxResidentWorlds) ids.push(id);
+      if (id && !ids.includes(id) && ids.length < limit) ids.push(id);
     };
     add(current.id);
 
     const visibleNeighbours = blend.slots
-      .filter(slot => slot.visible && slot.weight > 0 && !(slot.i === i && slot.j === j))
+      .filter(slot => slot.visible && (slot.active || slot.weight > 0 || slot.skyWeight > 0) && !(slot.i === i && slot.j === j))
       .sort((a, b) => b.weight - a.weight || a.i - b.i || a.j - b.j);
     const priorityNeighbor = rasterNeighbor ?? visibleNeighbours[0];
     if (priorityNeighbor) add(atlas.worldAt(priorityNeighbor.i, priorityNeighbor.j).id);
 
-    for (const candidate of directionalCandidates(atlas, position, preloadDepths(current), movementSample)) {
+    for (const candidate of directionalCandidates(atlas, position, preloadDepths(current, {
+      preloadLeadMeters: streamingConfig.preloadLeadMeters,
+      preloadEdgeFraction: streamingConfig.preloadEdgeFraction,
+      portalConfig,
+    }), movementSample)) {
       if (candidate.i === departingOutsideRange?.i && candidate.j === departingOutsideRange?.j) continue;
       add(candidate.id);
     }
@@ -133,14 +159,26 @@ export function createStreamingPlan(atlas, { maxResidentWorlds = MAX_RESIDENT_WO
  * declared large assets. Once scene construction starts those bytes are needed rather than
  * speculative, so in-flight prefetches continue and the worker deduplicates adapter requests.
  */
-export function createAssetPrefetchPlan(atlas, { maxPrefetchWorlds = MAX_ASSET_PREFETCH_WORLDS, placement } = {}) {
+export function createAssetPrefetchPlan(atlas, {
+  maxPrefetchWorlds,
+  placement,
+  streamingConfig = CONFIG.streaming,
+  portalConfig = CONFIG.portal,
+} = {}) {
   const movement = createDirectionalTracker(atlas, placement);
   return function prefetchPlan(position) {
+    const limit = maxPrefetchWorlds ?? streamingConfig.maxAssetPrefetchWorlds ?? MAX_ASSET_PREFETCH_WORLDS;
     const current = atlas.worldAt(position.i, position.j);
     const movementSample = movement(position);
     const ids = [];
-    for (const candidate of directionalCandidates(atlas, position, assetPrefetchDepths(current), movementSample)) {
-      if (!ids.includes(candidate.id) && ids.length < maxPrefetchWorlds) ids.push(candidate.id);
+    for (const candidate of directionalCandidates(atlas, position, assetPrefetchDepths(current, {
+      assetPrefetchLeadMeters: streamingConfig.assetPrefetchLeadMeters,
+      assetPrefetchEdgeFraction: streamingConfig.assetPrefetchEdgeFraction,
+      preloadLeadMeters: streamingConfig.preloadLeadMeters,
+      preloadEdgeFraction: streamingConfig.preloadEdgeFraction,
+      portalConfig,
+    }), movementSample)) {
+      if (!ids.includes(candidate.id) && ids.length < limit) ids.push(candidate.id);
     }
     return ids;
   };

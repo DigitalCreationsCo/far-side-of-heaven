@@ -24,7 +24,7 @@ function weightOf(blend, i, j) {
 describe('streaming integration', () => {
   it('uses positional preload outside the visual fade band without a fixed size clamp', () => {
     for (const size of [0.5, 10, 28, 52, 60, 300, 470, 10000]) {
-      const preload = Math.max(size * TRANSITION_OUTER_FRACTION, Math.min(120, size * 0.8));
+      const preload = Math.max(size * TRANSITION_OUTER_FRACTION, Math.min(120 + Math.max(30, size * 0.2), size * 0.8));
       const centre = { i: 0, j: 0, u: 0, v: 0 };
       for (const sign of [-1, 1]) for (const axis of ['u', 'v']) {
         const { radius, visit } = map(size);

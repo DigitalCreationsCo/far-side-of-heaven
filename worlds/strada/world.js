@@ -17,8 +17,15 @@ const LAKE_WATER_LEVEL_METERS = 0;
 // inverse so movement cell edges follow the same long axis. In that frame the centreline
 // meanders sideways over roughly 620 m of road and bridge deck while remaining inside the plot.
 export const boundary = {
+  floor: 0,
   plot: { center: SPAWN, yaw: PLOT_YAW },
   shape: { type: 'rect', center: [12, -735], width: 90, depth: 650, rotation: -0.161 },
+  // The traversable road is narrow; the authored landscape includes the hills,
+  // canopy, lake and ridge far outside it. Real surfaces, not this rectangle,
+  // define the visual portal closure.
+  materialShape: 'unbounded',
+  // Only the road corridor crosses into other worlds. Keep the full valley while here.
+  impostorClip: true,
 };
 
 export const preload = [
@@ -251,9 +258,12 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     density: quality === 'critical' ? 0.48 : quality === 'low' ? 0.76 : 0.92,
     ahead: quality === 'critical' ? 320 : 430,
     back: 180,
-    forest: quality === 'critical' ? 150 : 250,
-    crown: quality === 'critical' ? 30 : 50,
-    limbs: quality === 'critical' ? 11 : 17.5,
+    // Upstream dissolves tree crowns at 30–64 m, which suits a 100 km/h corridor. Walking the same
+    // hillside puts the dissolve band in view: its ordered dither reads as halftone dots and the
+    // slope beyond it loses its trees. Keep the solid crowns out past the walking sightline.
+    forest: quality === 'critical' ? 150 : 260,
+    crown: quality === 'critical' ? 120 : 240,
+    limbs: quality === 'critical' ? 26 : 48,
     stone: quality === 'critical' ? 80 : 130,
     verge: quality === 'critical' ? 0.65 : 1,
     road: 6, rear: 2,
@@ -297,11 +307,27 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const soil = new soilViewModule.SoilView(uniforms);
   const materials = surfaceModule.surfaceMaterials(uniforms);
   const nature = new natureModule.Nature(habitat, uniforms, landscape);
+  // The upstream road shader projects the absent car's body and tyres at playerPos.
+  // Keep playerPos for vegetation streaming, but remove its car-specific lighting/AO.
+  const roadShader = materials.road;
+  roadShader.fragmentShader = roadShader.fragmentShader.replace(
+    'vec3 artificial=localLight(P,playerPos,playerDir,brakePower,max(inside,lampsOn),grain,lampOutput[0],ao);',
+    'ao=1.; vec3 artificial=vec3(0.);',
+  );
+  // Settled leaves implement a second copy of the vehicle contact shadow.
+  // Patch the adapter-created materials, not the upstream sources.
+  function removeVehicleLeafShadow(root) {
+    root.traverse(object => {
+      for (const material of [].concat(object.material ?? [])) {
+        const shader = material?.fragmentShader;
+        if (!shader?.includes('if(settled>.01&&dot(delta,delta)<256.)')) continue;
+        material.fragmentShader = shader.replace('if(settled>.01&&dot(delta,delta)<256.)', 'if(false)');
+        material.needsUpdate = true;
+      }
+    });
+  }
   nature.view = view;
   nature.density = view.density;
-  // These custom shaders perform their own alpha discards. Marking them as alpha-tested does not
-  // alter their colour programs, but lets the host omit sparse foliage from binary coverage masks.
-  for (const material of [nature.mat, nature.rock, nature.crag]) material.alphaTest = 0.4;
   scene.add(nature.root);
 
   const sky = makeSky(uniforms);
@@ -358,7 +384,18 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       const distance = dx * dx + dz * dz;
       if (distance < bestDistance) { bestDistance = distance; best = i; }
     }
-    return line[best].d;
+    // Project onto the two adjacent centreline segments, instead of quantizing to 1 m
+    // stations. Continuous height is important for both walking and the contact shadow.
+    let station = line[best].d;
+    for (const index of [best - 1, best]) {
+      const a = line[index], b = line[index + 1];
+      if (!a || !b) continue;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+      const distance = (x - a.x - t * dx) ** 2 + (z - a.z - t * dz) ** 2;
+      if (distance <= bestDistance) { bestDistance = distance; station = a.d + t; }
+    }
+    return station;
   }
   function lateralAt(d, x, z) {
     const center = roadPoint(d);
@@ -455,6 +492,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   uniforms.playerPos.value.copy(roadPoint(initialStation));
   uniforms.eyePos.value.copy(camera.position);
   nature.populate(initialStation, true, false, false, camera);
+  removeVehicleLeafShadow(nature.root);
   nature.selectPass(0);
   soil.update(landscape, initialStation);
   debug('initial vegetation and contact field ready', {
@@ -471,8 +509,12 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   // forth. Critical quality keeps them visually coherent but refreshes them on a coarse time cadence.
   return {
     groundAt,
+    shadowGroundAt: (x, z) => { const y = groundAt(x, z); return y > LAKE_WATER_LEVEL_METERS ? y : null; },
     groundDatum,
-    coverageClip: false,
+    // Use the final camera's actual depth buffer. Strada's sky is depthless;
+    // the foliage shaders' cutouts, per-instance transforms and displaced
+    // terrain are already evaluated by the colour pass, so nothing is guessed.
+    coverageFromDepth: true,
     coverageExclude: [sky],
     frame({ time, qualityTier }) {
       const liveTier = tierName(qualityTier ?? quality);

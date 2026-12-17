@@ -66,8 +66,23 @@ describe('freezeStaticMeshes', () => {
     merged.geometry.computeBoundingBox();
     expect(merged.geometry.boundingBox.min.x).toBeCloseTo(-2.5);
     expect(merged.geometry.boundingBox.max.x).toBeCloseTo(2.5);
-    // Indexed sources are expanded exactly once while baking, not duplicated per source mesh.
-    expect(merged.geometry.attributes.position.count).toBe(72);
+    expect(merged.geometry.attributes.position.count).toBe(48);
+    expect(merged.geometry.index.count).toBe(72);
+    expect(new Set(merged.geometry.index.array).size).toBe(48);
+  });
+
+  it('retains the triangle stream when merging indexed and unindexed parts', async () => {
+    const scene = new THREE.Scene(), material = new THREE.MeshBasicMaterial();
+    const box = new THREE.BoxGeometry();
+    const other = box.toNonIndexed().translate(2, 1, 0);
+    scene.add(new THREE.Mesh(box, material), new THREE.Mesh(other, material));
+    const { group } = await freezeStaticMeshes(scene, { cellSize: Infinity });
+    expect(group.children).toHaveLength(1);
+    const merged = group.children[0].geometry.toNonIndexed();
+    const expanded = box.toNonIndexed();
+    for (const [name, attr] of Object.entries(merged.attributes)) {
+      expect([...attr.array]).toEqual([...expanded.attributes[name].array, ...other.attributes[name].array]);
+    }
   });
 
   it('keeps spatially separated small meshes in separate culling buckets', async () => {

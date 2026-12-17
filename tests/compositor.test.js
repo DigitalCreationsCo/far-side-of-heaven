@@ -1,3 +1,5 @@
+import * as THREE from '../vendor/three/three.module.js';
+import { impostorFov } from '../src/performance.js';
 import { describe, it, expect } from 'vitest';
 import { createCompositor, orderSlotsForCompositing } from '../src/compositor.js';
 
@@ -90,6 +92,59 @@ describe('createCompositor drawing state', () => {
       { texture, reveal: 1, weight: 0.7, opacity: 0.2, i: 1, j: 0 },
     ], { i: 0, j: 0 });
     expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    compositor.dispose();
+  });
+
+  it.each([
+    ['frozen-battle', 'lanternfall'], ['lanternfall', 'frozen-battle'], ['freeblock', 'strada'],
+  ])('keeps %s exterior behind %s material and depth-sorts neighbour exterior', (from, to) => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    const current = { texture, reveal: 1, weight: 1, allowExterior: true, i: 0, j: 0, id: from };
+    const neighbor = { texture, reveal: 1, weight: 0.8, opacity: 0.5, allowExterior: true, i: 1, j: 0, id: to };
+    compositor.draw([current, neighbor], current, { heading: -Math.PI / 2 });
+    const { uniforms, fragmentShader } = renderer.calls.at(-1).material;
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    expect(uniforms.neighborExteriorOpacity.value.toArray()).toEqual([0.5, 0, 0, 0]);
+    // Exterior pixels are mixed below the in-bound material depth comparison.
+    expect(fragmentShader.indexOf('depthComposite(color, color0, color1, color2, color3, exterior, d)'))
+      .toBeLessThan(fragmentShader.indexOf('depthComposite(color, color0, color1, color2, color3, inside * opacity, d)'));
+    expect(fragmentShader).toContain('outside * (exteriorOpacity + neighborExteriorOpacity)');
+    expect(fragmentShader).not.toContain('exteriorDirection');
+    compositor.draw([current, { ...neighbor, allowExterior: false }], current);
+    expect(uniforms.neighborExteriorOpacity.value.toArray()).toEqual([0, 0, 0, 0]);
+    compositor.dispose();
+  });
+
+  it('never exports exterior pixels from an explicitly clipped neighbour, including the departing sky', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    const current = { texture, reveal: 1, weight: 1, i: 0, j: 0 };
+    const neighbor = { ...current, i: 1, weight: 0.5, skyWeight: 0.5, revealProgress: 1,
+      allowExterior: true, manifest: { plot: { impostorClip: true } } };
+    compositor.draw([current, neighbor], current);
+    const { uniforms, fragmentShader } = renderer.calls.at(-1).material;
+    expect(uniforms.neighborExteriorOpacity.value.toArray()).toEqual([0, 0, 0, 0]);
+    expect(uniforms.opacity.value.toArray()).toEqual([0.5, 1, 0, 0]);
+    expect(uniforms.skyOpacity.value.toArray()).toEqual([0.5, 0.5, 0, 0]);
+    expect(fragmentShader).toContain('skyWeights = empty * skyOpacity');
+    compositor.draw([current, { ...neighbor, weight: 1 }], neighbor);
+    expect(uniforms.exteriorOpacity.value.toArray()).toEqual([0, 1, 0, 0]);
+    compositor.dispose();
+  });
+
+  it('uses an independent overscan frustum and rejects out-of-raster samples rather than smearing edge texels', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    const current = { texture, weight: 1, reveal: 1, i: 0, j: 0, fov: 60, aspect: 2 };
+    const neighbor = { ...current, i: 1, sourceFov: impostorFov(60), reprojection: new THREE.Matrix4() };
+    compositor.draw([current, neighbor], current);
+    const { uniforms, fragmentShader } = renderer.calls[0].material;
+    expect(uniforms.sourceFrustum.value[0].y / uniforms.halfFrustum.value.y).toBeCloseTo(1.2);
+    expect(uniforms.warped.value.toArray()).toEqual([1, 0, 0, 0]);
+    expect(fragmentShader).toContain('if (!insideRaster(uv))');
+    expect(fragmentShader).toContain('valid * step(vec4(0.75), mask)');
+    expect(fragmentShader).toContain('unpackRGBToDepth(hit.rgb) * 48.0');
     compositor.dispose();
   });
 

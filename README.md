@@ -5,14 +5,15 @@ the next world is fetched, built, and composited across the border. Each world k
 lighting, rendering pipeline, and credits.
 
 ```sh
-npm run dev            # python3 static server with caching off, http://127.0.0.1:5173
+npm run dev            # Vite dev server, http://127.0.0.1:5173
+npm run build          # dist/ plus a copy of worlds/
 ```
 
-Click to look, WASD to walk, Shift to run, E / Q to rise and sink, C for credits, **P for the
-performance HUD**.
+Click to look, WASD to move, Q / E to turn, Shift to run, Space / R to ascend, C to descend,
+O for credits, P for performance, L to switch theme, and M for the map.
 
 Credits: while a world is on screen its title and builder sit in the upper right under the Credits
-button, and the button (or `C`) opens the Credits panel listing every registered world with its
+button, and the button (or `O`) opens the Credits panel listing every registered world with its
 source and license.
 
 URL options:
@@ -110,26 +111,30 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   Up to three worlds may be resident: current, the visible departure or strongest neighbour, and
   one directional preload. Scene readiness alone never makes a world visible.
 - **Portal compositing** (`src/compositor.js`). Nearer material geometry hides farther geometry even
-  across worlds. A neighbour fades in and out over the same range: 80% of its footprint diameter,
-  capped at 30 m, measured from that footprint.
+  across worlds for valid in-bound material. Exterior scenery stays behind portal geometry. Entering
+  or leaving the outer 20% of the occupied plot (or 30 m from its edge, whichever is earlier)
+  triggers a 250 ms impostor reveal or retreat.
   Seijaku clips scenery at its walls and allows crossings only through the front gate.
   A neighbour fades in as an impostor from its first valid raster. Crossing makes the new world
   live and gives it exterior ground and equal-depth priority; the old world fades as an impostor.
-  Skies crossfade separately, from 10 m before to 10 m after a walkable seam.
-- **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation,
-  including manual lift, relative to a fixed local datum. Only the current plot drives ground
-  following. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
+  Skies crossfade separately over 1.9 seconds, starting at the walkable seam crossing.
+  Orbital celestial backdrops stay local to the occupied world. Strada uses its traversal
+  envelope for neighbouring coverage while retaining the full landscape in its live view.
+- **Shared floor datum** (`src/transitions.js`). Worlds project the same physical eye elevation
+  relative to a fixed local datum and `boundary.floor` level. Ground worlds use floor 0.
+  The orbital battles use floor 1, 64 metres above the ground reference. Only the current plot supplies floor collisions;
+  flight preserves absolute elevation until landing. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
 - **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
   rasterized per frame: the current cell plus one nearby impostor. Contributors in the direction
-  you're looking get first choice outside the sky transition. Impostors use 42–52% of the
-  adaptive frame's linear resolution and refresh more often as you approach the seam.
+  you're looking get first choice outside the sky transition. Impostors use 42–52% base angular resolution plus a 20% overscan guard band
+  and refresh more often as you approach the seam.
   Resolution, MSAA, and coverage adapt to a 44 fps frame budget.
-- **Coverage masks** (`src/worlds.js`). Portal coverage uses paired outside/inside depth-only passes at
-  reduced and quality-dependent resolution. Coverage updates are coupled to the colour image they
-  describe, cached traversals avoid duplicate scene walks, and adapters can supply replacement
+- **Coverage masks** (`src/worlds.js`). Portal coverage classifies inside/exterior material in a single depth pass at
+  the same resolution as the color raster. Material closures may differ from traversal plots.
+  Coverage updates are coupled to the colour image they describe, and adapters can supply replacement
   `coverageScene` occluders, additive `coverageProxies` for shader-generated surfaces, and
-  `coverageExclude` skies/backdrops. Decorative transparency and alpha-tested cutout cards are omitted
-  so leaf cards cannot punch large false occluders into neighbouring worlds.
+  `coverageBackdrops` for shader-generated celestial solids, and `coverageExclude` for actual skies. Decorative transparency and alpha-tested cutout cards are omitted
+  along with attribute-driven GPU instances whose transforms a generic depth override cannot reproduce.
 - **Metrics** (`src/metrics.js`, `src/performance-hud.js`). The HUD shows frame percentiles, CPU and
   compositor time, whole-frame draw calls/triangles, rasterized layer modes, target memory,
   page-wide JS heap, resolution, quality tier, and per-world status/timing. Renderer counters are manually accumulated
@@ -166,6 +171,6 @@ target bytes are the renderer-target estimate to use when comparing raster memor
   animation can still lag.
 - The compositor can enforce global budgets, not make an unbounded world cheap. Worlds with millions of
   triangles or large baked shadow/reflection targets still need adapter-level quality scaling.
-- A world without ground data is walked at its plot's base height unless it provides `groundAt`.
+- Worlds without a floor sampler are treated as free-flight space; grounded worlds supply `groundAt`.
 - Lanternfall needed a logarithmic depth buffer, which the shared renderer cannot switch per world, so
   very distant geometry may z-fight. Its battle is held around 29 s of the film.

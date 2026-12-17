@@ -205,8 +205,17 @@ export async function freezeStaticMeshes(root, {
   let bakedMeshes = 0, bakedVertices = 0;
   for (const [bucketIndex, bucket] of [...regularBuckets.values()].entries()) {
     const geometries = [];
+    // Keep authored indices through the world-space bake. Mixed buckets need a
+    // sequential index on triangle soup so mergeGeometries can combine them.
+    const indexed = bucket.items.some(({ geometry }) => geometry.index);
     for (const mesh of bucket.items) {
-      const baked = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      const baked = mesh.geometry.clone();
+      if (indexed && !baked.index) {
+        const count = baked.attributes.position.count;
+        const index = count >= 65535 ? new Uint32Array(count) : new Uint16Array(count);
+        for (let i = 0; i < count; i++) index[i] = i;
+        baked.setIndex(new THREE.BufferAttribute(index, 1));
+      }
       baked.clearGroups();
       baked.applyMatrix4(mesh.matrixWorld);
       geometries.push(baked);

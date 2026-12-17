@@ -5,7 +5,8 @@
   "type": "module",
   "description": "One walkable world stitched from three.js worlds made by different builders.",
   "scripts": {
-    "dev": "python3 scripts/serve.py 5173",
+    "dev": "vite",
+    "build": "vite build",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "check:worlds": "node scripts/check-worlds.mjs",

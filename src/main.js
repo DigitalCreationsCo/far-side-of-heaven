@@ -6,24 +6,35 @@ import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds
 import { createCompositor } from './compositor.js';
 import { createAssetPrefetchPlan, createStreamingPlan } from './streaming.js';
 import { createPlayer, readPlayerState, writePlayerState } from './player.js';
-import { createHud } from './hud.js';
+import { biomeColor, createHud, createMinimap, createTravelOverlay } from './hud.js';
+import { metersFromNormalised, seamIsOpen, usesFullEdge } from './boundaries.js';
+import { createVisitedStore } from './visited.js';
+import { createTravel } from './travel.js';
+import { mapPreference } from './minimap.js';
+import { createSnapshotCache, impostorView } from './snapshot.js';
 import { createPerformanceMetrics } from './metrics.js';
 import { createPerformanceHud } from './performance-hud.js';
-import { cellCameraFrame, createPortalTransition, followGround, heightInScene, rasterReveal } from './transitions.js';
+import { cellCameraFrame, createPortalTransition, surfaceElevation, heightInScene, rasterReveal } from './transitions.js';
 import {
   createQualityController, QUALITY_TIERS,
-  qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers,
-  shouldRefreshImpostor, TARGET_FPS,
+  footprintInView, qualityTierIndex, rememberImpostorRefresh, coverageScaleForCell, renderScaleForCell, selectRenderLayers, impostorFov,
+  exceedsViewBounds, shouldRefreshImpostor, TARGET_FPS,
 } from './performance.js';
+import { CONFIG, subscribeConfig } from './config.js';
 
-const FOV_DEGREES = 60, PIXEL_RATIO_MAX = 1.5, PIXELS_MAX = 2.4e6, FRAME_SECONDS_MAX = 0.1;
-const PLAYER_SAVE_INTERVAL_MS = 100;
+export const FOV_DEGREES = CONFIG.position.fovDegrees;
+export const PIXEL_RATIO_MAX = CONFIG.position.pixelRatioMax;
+export const PIXELS_MAX = CONFIG.position.pixelsMax;
+export const FRAME_SECONDS_MAX = CONFIG.position.frameSecondsMax;
+export const PLAYER_SAVE_INTERVAL_MS = CONFIG.position.playerSaveIntervalMs;
 const log = (level, ...args) => console[level](`[${APP_NAME}]`, ...args);
 
 async function start() {
+  // Start both faces before any UI is mounted. A failed face stays on fallback.
+  const fonts = Promise.allSettled([400, 500].map(weight => document.fonts.load(weight + ' 14px DieGroteskB')));
   const canvas = document.getElementById('view'), elementHud = document.getElementById('hud');
   const query = new URLSearchParams(location.search);
-  const urlWorlds = new URL('../worlds/', import.meta.url);
+  const urlWorlds = new URL(`${import.meta.env.BASE_URL}worlds/`, location.origin);
   const number = (name, fallback) => (query.has(name) && Number.isFinite(Number(query.get(name))) ? Number(query.get(name)) : fallback);
   const traces = new Set((query.get('trace') ?? '').split(','));
   const tracePerformance = traces.has('perf');
@@ -51,6 +62,9 @@ async function start() {
   // Keep the original storage namespace so the rename does not reset saved positions.
   const playerStateKey = `colonies:player:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`
     + `:${atlas.matching}:${query.get('seed') ?? ''}:${query.get('start') ?? ''}`;
+  const visitedKey = `colonies:visited:v1:${manifests.map(manifest => manifest.id).sort().join(',')}`
+    + `:${atlas.matching}:${query.get('seed') ?? ''}:${query.get('start') ?? ''}`;
+  const visited = createVisitedStore(playerStorage, visitedKey);
   const hasExplicitStart = ['start', 'i', 'j', 'u', 'v', 'heading', 'pitch', 'lift'].some(name => query.has(name));
   const savedPlayer = hasExplicitStart ? null : readPlayerState(playerStorage, playerStateKey);
 
@@ -58,7 +72,15 @@ async function start() {
   // The host performs many renderer.render() calls per composited frame. Automatic reset would
   // leave renderer.info describing only the final pass, so metrics manually bracket whole frames.
   renderer.info.autoReset = false;
-  const hud = createHud(elementHud, manifests);
+  await fonts;
+  const hud = createHud(elementHud, manifests, {
+    suspend: value => { player.suspend(value); if (value) minimap.dismiss(); },
+    map: toggleMinimap, performance: () => performanceHud.toggle(),
+    traveling: () => travel.active,
+    cancel: () => { travel.cancel(); finishTravel(); },
+  });
+  const minimap = createMinimap(elementHud, { onTravel: beginTravel });
+  const travelOverlay = createTravelOverlay(elementHud);
   const compositor = createCompositor(renderer);
   let host;
   const qualityQuery = query.get('quality');
@@ -81,35 +103,108 @@ async function start() {
   host.setMsaaSamples(qualityController.quality().msaaSamples);
   const performanceMetrics = createPerformanceMetrics();
   const performanceHud = createPerformanceHud({
+    toggleKey: null,
     initiallyVisible: query.has('debug') || query.get('metrics') === '1',
     getSnapshot: () => performanceMetrics.snapshot({ host, renderer, quality: qualityController.quality() }),
   });
 
   const player = createPlayer(canvas, plotAt, {
     position: {
-      i: number('i', savedPlayer?.position.i ?? 0), j: number('j', savedPlayer?.position.j ?? 0),
-      u: number('u', savedPlayer?.position.u ?? 0), v: number('v', savedPlayer?.position.v ?? 0),
+      i: number('i', savedPlayer?.position.i ?? CONFIG.position.i), j: number('j', savedPlayer?.position.j ?? CONFIG.position.j),
+      u: number('u', savedPlayer?.position.u ?? CONFIG.position.u), v: number('v', savedPlayer?.position.v ?? CONFIG.position.v),
     },
-    heading: number('heading', savedPlayer?.heading ?? 0), pitch: number('pitch', savedPlayer?.pitch ?? 0),
-    lift: number('lift', savedPlayer?.lift ?? 0),
+    heading: number('heading', savedPlayer?.heading ?? CONFIG.position.heading), pitch: number('pitch', savedPlayer?.pitch ?? CONFIG.position.pitch),
+    lift: number('lift', savedPlayer?.lift ?? CONFIG.position.lift),
+    reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   }, placement);
 
-  let resizeVersion = 0;
+  const travel = createTravel({
+    host,
+    player,
+    reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+  const snapshots = createSnapshotCache(host.captureMiniature);
+  let travelingTo = null;
+  const mapSetting = mapPreference(playerStorage);
+  minimap.toggle(mapSetting.enabled);
+
+  function toggleMinimap() {
+    if (travel.active) return;
+    if (minimap.toggle(mapSetting.toggle())) hud.releaseMouse();
+  }
+
+  function finishTravel() {
+    travelingTo = null;
+    travelOverlay.hide();
+    minimap.toggle(mapSetting.enabled);
+  }
+
+  function beginTravel(target) {
+    if (!target?.worldId || travel.active) return;
+    const { position, heading } = player.state;
+    const { neighbors } = buildMinimapState(position, heading);
+    if (!visited.has(target.worldId) || !Object.values(neighbors).some(neighbor =>
+      neighbor.open && neighbor.id === target.worldId && neighbor.i === target.i && neighbor.j === target.j)) return;
+    const manifest = atlas.worldAt(target.i, target.j);
+    travel.begin(target.worldId, { i: target.i, j: target.j, u: 0, v: 0 });
+    travelingTo = { worldId: target.worldId, fallback: biomeColor(manifest.biome) };
+    minimap.hide();
+    travelOverlay.show();
+  }
+
+  let mapState;
+  function buildMinimapState(position, heading) {
+    if (mapState?.position === position) {
+      const snapshot = snapshots.get(mapState.id);
+      if (mapState.heading === heading && mapState.snapshot === snapshot) return mapState;
+      return mapState = { ...mapState, heading, snapshot };
+    }
+    const manifest = atlas.worldAt(position.i, position.j);
+    const plot = manifest.plot ?? manifest.halfSize;
+    const meters = metersFromNormalised(position.u, position.v, plot);
+    const neighbors = {};
+    const opposite = { west: 'east', east: 'west', north: 'south', south: 'north' };
+    for (const [side, [di, dj]] of [['west', [-1, 0]], ['east', [1, 0]], ['north', [0, -1]], ['south', [0, 1]]]) {
+      const neighborManifest = atlas.worldAt(position.i + di, position.j + dj);
+      const neighborPlot = neighborManifest.plot ?? neighborManifest.halfSize;
+      const transverse = side === 'west' || side === 'east' ? meters.z : meters.x;
+      const open = usesFullEdge(plot, neighborPlot)
+        || (seamIsOpen(plot, side, transverse) && seamIsOpen(neighborPlot, opposite[side], transverse));
+      neighbors[side] = {
+        id: neighborManifest.id, name: neighborManifest.name, visited: visited.has(neighborManifest.id),
+        open, i: position.i + di, j: position.j + dj,
+      };
+    }
+    return mapState = { id: manifest.id, position, plot, heading, biomeTags: manifest.biome, snapshot: snapshots.get(manifest.id), neighbors };
+  }
+
+  let resizeVersion = 0, bufferWidth = 0, bufferHeight = 0;
   function resize() {
     const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
-    const pixelRatio = Math.min(devicePixelRatio, PIXEL_RATIO_MAX, Math.sqrt(PIXELS_MAX / (width * height)))
+    const pixelRatioMax = CONFIG.position.pixelRatioMax ?? PIXEL_RATIO_MAX;
+    const pixelsMax = CONFIG.position.pixelsMax ?? PIXELS_MAX;
+    const pixelRatio = Math.min(devicePixelRatio, pixelRatioMax, Math.sqrt(pixelsMax / (width * height)))
       * number('scale', 1) * qualityController.quality().pixelScale;
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(width, height, false);
+    // Set pixel ratio and viewport together. Two separate setters reallocate the
+    // drawing buffer twice during tier changes and clear it on redundant resize events.
+    if (width !== bufferWidth || height !== bufferHeight || pixelRatio !== renderer.getPixelRatio()) {
+      renderer.setDrawingBufferSize(width, height, pixelRatio);
+      bufferWidth = width;
+      bufferHeight = height;
+    }
     host.resize();
     resizeVersion++;
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
+  subscribeConfig(() => {
+    host.reconfigureCoverage?.();
+    compositor.configure?.(CONFIG.compositor);
+    resize();
+  });
 
   let previous = performance.now(), time = 0, cellKey = '', lastSavedAt = 0, frameCounter = 0;
   let portal, renderSlots, visibleIds, headingRendered;
-  let groundMeters;
   const layerStates = new Map();  // per-cell impostor/live mode, refresh pose and coverage validity
   const frameInfo = { visible: [], fps: 0 };
   const layerKey = (slot, id) => `${slot.i},${slot.j}:${id}`;
@@ -119,11 +214,11 @@ async function start() {
     const frameCpuStarted = performance.now();
     const frameMs = Math.max(0, now - previous);
     performanceMetrics.beginFrame(renderer);
-    const dt = Math.min(FRAME_SECONDS_MAX, Math.max(0, (now - previous) / 1000));
+    const dt = Math.min(CONFIG.position.frameSecondsMax ?? FRAME_SECONDS_MAX, Math.max(0, (now - previous) / 1000));
     previous = now; time += dt;
-    frameInfo.fps += ((dt > 0 ? 1 / dt : 0) - frameInfo.fps) * 0.05;
+    frameInfo.fps += ((dt > 0 ? 1 / dt : 0) - frameInfo.fps) * (CONFIG.position.fpsEmaAlpha ?? 0.05);
     const previousPosition = player.state.position;
-    const { position, heading, pitch, lift } = player.update(dt);
+    const { position, heading, pitch } = player.update(dt);
     if (traces.has('movement') && (position.i !== previousPosition.i || position.j !== previousPosition.j)) {
       log('debug', 'atlas crossing', {
         from: { world: atlas.worldAt(previousPosition.i, previousPosition.j).id, ...previousPosition },
@@ -131,12 +226,10 @@ async function start() {
       });
     }
 
-    if (now - lastSavedAt >= PLAYER_SAVE_INTERVAL_MS) {
-      writePlayerState(playerStorage, playerStateKey, player.state);
-      lastSavedAt = now;
-    }
 
-    const nextPortal = portalTransition(position);
+    const nextPortal = portalTransition(position, now, {
+      crossedBorder: position.i !== previousPosition.i || position.j !== previousPosition.j,
+    });
     const { blend, departedCell, departingOutsideRange } = nextPortal;
     if (nextPortal !== portal || heading !== headingRendered) {
       if (tracePerformance && portal?.departedCell && !departedCell) {
@@ -162,22 +255,46 @@ async function start() {
       visibleIds = [...new Set(visible.map(slot => slot.manifest.id))];
       if (visible.length !== 1 || frameInfo.visible.length !== 1
         || visible[0].manifest !== frameInfo.visible[0].manifest || frameInfo.visible[0].weight !== 1) {
-        frameInfo.visible = visible.filter(slot => slot.weight > 0.02);
-        hud.showCredits(frameInfo.visible);
+        frameInfo.visible = visible.filter(slot => slot.weight > (CONFIG.position.visibleWeightThreshold ?? 0.02));
       }
     }
     host.tick(dt, visibleIds);
 
     const quality = qualityController.quality();
     const renderKeys = new Set(renderSlots.map(slot => layerKey(slot, atlas.worldAt(slot.i, slot.j).id)));
-    const captureAllLayers = renderSlots.length > 1;
+    // Only cull finite neighbour material. Sky transitions, unbounded exteriors,
+    // streaming, and the original layer order survive even when looking away.
+    const fovDegrees = CONFIG.position.fovDegrees ?? FOV_DEGREES;
+    const drawable = renderSlots.length < 2 ? renderSlots : renderSlots.filter(slot => {
+      if ((slot.i === position.i && slot.j === position.j) || slot.skyWeight > 0 || CONFIG.compositor.debugMode) return true;
+      const manifest = atlas.worldAt(slot.i, slot.j), world = host.worlds.get(manifest.id);
+      const plot = manifest.plot;
+      if (!plot || !world?.instance || (!plot.hardClip && world.instance.coverageClip === false)) return true;
+      const shape = plot.hardClip || plot.impostorClip ? plot.shape : plot.materialShape;
+      if (!shape) return true;
+      const meters = placement.project(position, slot.i, slot.j);
+      const { pose } = cellCameraFrame(manifest, world, meters, heading);
+      return footprintInView(shape, pose, pitch, impostorFov(fovDegrees), canvas.width / canvas.height);
+    });
+    const captureAllLayers = drawable.length > 1 && drawable.some(slot =>
+      (slot.i !== position.i || slot.j !== position.j)
+      && host.worlds.get(atlas.worldAt(slot.i, slot.j).id)?.status === 'ready');
     const drawsPerWorld = new Map();
     const manifestCurrent = atlas.worldAt(position.i, position.j);
+    hud.showCredits(manifestCurrent);
+    visited.add(manifestCurrent.id, position.i, position.j);
     const worldCurrent = host.worlds.get(manifestCurrent.id);
     const currentFrame = cellCameraFrame(manifestCurrent, worldCurrent,
       placement.project(position, position.i, position.j), heading);
-    if (worldCurrent?.status === 'ready') groundMeters = followGround(groundMeters, currentFrame, worldCurrent.instance, dt);
-    const eyeGround = groundMeters ?? 0;
+    const floor = surfaceElevation(currentFrame, worldCurrent?.status === 'ready' ? worldCurrent.instance : null);
+    player.updateElevation(dt, floor, currentFrame.floorMeters);
+    const elevation = player.state.elevation ?? (currentFrame.floorMeters + player.state.lift);
+    const eyeElevation = elevation + player.state.eyeBob;
+    if (floor !== undefined && now - lastSavedAt >= (CONFIG.position.playerSaveIntervalMs ?? PLAYER_SAVE_INTERVAL_MS)) {
+      writePlayerState(playerStorage, playerStateKey, player.state);
+      lastSavedAt = now;
+    }
+
 
     const drawCell = cell => {
       const manifest = atlas.worldAt(cell.i, cell.j), world = host.worlds.get(manifest.id);
@@ -194,33 +311,38 @@ async function start() {
       const displayMode = ready ? desiredMode : 'waiting';
 
       const cameraFrame = isCurrent ? currentFrame : cellCameraFrame(manifest, world, meters, heading);
-      const y = heightInScene(cameraFrame, eyeGround, lift);
-      const pose = { ...cameraFrame.pose, y, pitch, fov: FOV_DEGREES };
+      const y = heightInScene(cameraFrame, eyeElevation, 0);
+      const pose = { ...cameraFrame.pose, y, pitch, fov: isCurrent ? fovDegrees : impostorFov(fovDegrees) };
 
       const ordinal = drawsPerWorld.get(world) ?? 0;
       drawsPerWorld.set(world, ordinal + 1);
       const renderScale = renderScaleForCell({ isCurrent, sameWorldAsCurrent, quality });
-      const coverageScale = coverageScaleForCell({ isCurrent, quality });
-      const impostorPose = { x: meters.x, y: eyeGround + lift, z: meters.z, heading, pitch };
+      const coverageScale = coverageScaleForCell({ isCurrent, sameWorldAsCurrent, quality });
+      const impostorPose = { x: meters.x, y: eyeElevation, z: meters.z, heading, pitch };
       let texture = null, updated = false, drawMs;
 
       if (ready) {
         const rasterChanged = !world.outputs[ordinal] || !world.drawn || modeChanged
           || runtime.ordinal !== ordinal || runtime.renderScale !== renderScale || runtime.resizeVersion !== resizeVersion;
-        const coverageInterval = Math.max(1, quality.coverageInterval ?? 1);
-        const coveragePhase = Math.abs(cell.i * 31 + cell.j * 17 + ordinal) % coverageInterval;
         const maskMissing = captureAllLayers && (!runtime.coveragePose || !host.coverageMask(world, ordinal));
+        const held = world.instance.staticImpostor && runtime.view?.pose;
+        const unchanged = held && held.x === pose.x && held.y === pose.y && held.z === pose.z
+          && held.heading === pose.heading && held.pitch === pose.pitch && held.fov === pose.fov;
         const shouldDraw = isCurrent || rasterChanged || maskMissing
-          || shouldRefreshImpostor(runtime, impostorPose, now, quality, Math.max(cell.weight, cell.skyWeight ?? 0));
-        // Cadence can stagger animation-only updates, but never reuse a mask from another view.
-        const captureCoverage = shouldDraw && captureAllLayers && (rasterChanged || maskMissing
-          || runtime.coverageScale !== coverageScale || frameCounter % coverageInterval === coveragePhase
-          || desiredMode === 'impostor' || Object.keys(pose).some(key => pose[key] !== runtime.coveragePose[key]));
+          || (runtime.view && exceedsViewBounds(runtime, impostorPose))
+          || (!unchanged && shouldRefreshImpostor(runtime, impostorPose, now, quality, Math.max(cell.weight, cell.skyWeight ?? 0)));
+        // Do not pair a new animated colour raster with an old mask, even when the
+        // player stands still. This caused holes in moving hulls at world boundaries.
+        const captureCoverage = shouldDraw && captureAllLayers;
         if (shouldDraw) {
           const drawStarted = performance.now();
           texture = host.draw(world, pose, {
-            time, dt, weight: cell.weight, qualityTier: quality.name, captureCoverage,
-            renderScale, coverageScale, coverageRadiusMeters: quality.coverageRadiusMeters,
+            time, dt, weight: cell.weight, qualityTier: quality.name, captureCoverage, isNeighbor: !isCurrent,
+            renderScale, coverageScale, coverageRadiusMeters: quality.coverageRadiusMeters ?? 0,
+            playerShadow: isCurrent && Number.isFinite(floor) ? {
+              x: cameraFrame.pose.x, z: cameraFrame.pose.z, floor: cameraFrame.datum + floor * cameraFrame.unitsPerMeter,
+              clearance: Math.max(0, elevation - floor), unitsPerMeter: cameraFrame.unitsPerMeter,
+            } : null,
           }, ordinal);
           drawMs = performance.now() - drawStarted;
           updated = Boolean(texture);
@@ -231,7 +353,10 @@ async function start() {
             runtime.coveragePose = texture && host.coverageMask(world, ordinal) ? pose : null;
             runtime.coverageScale = coverageScale;
           } else if (!captureAllLayers) runtime.coveragePose = null;
-          if (updated && desiredMode === 'impostor') rememberImpostorRefresh(runtime, impostorPose, now);
+          if (updated && !isCurrent) {
+            rememberImpostorRefresh(runtime, impostorPose, now);
+            runtime.view = impostorView(pose);
+          }
           if (tracePerformance) {
             log('debug', `${desiredMode} update ${manifest.id} cell ${cell.i},${cell.j}`
               + ` scale=${renderScale} draw=${drawMs.toFixed(2)}ms`);
@@ -242,7 +367,7 @@ async function start() {
       }
 
       const coverage = texture && captureAllLayers && runtime.coveragePose ? host.coverageMask(world, ordinal) : null;
-      const revealProgress = rasterReveal(runtime, { presentable: Boolean(texture && (isCurrent || coverage)), dt });
+      const revealProgress = rasterReveal(runtime, { presentable: Boolean(texture && (isCurrent || coverage)), dt: frameMs / 1000 });
       if (tracePerformance && updated && runtime.revealAge === 0) {
         log('debug', `first presentable ${displayMode} ${manifest.id} cell ${cell.i},${cell.j}`
           + ` floor=${cameraFrame.datum} eye=${y.toFixed(3)} coverage=${Boolean(coverage)}`);
@@ -253,13 +378,20 @@ async function start() {
         updated, drawMs, renderScale, coverageScale, coverageMs: world?.lastCoverageMsByOrdinal?.[ordinal] ?? 0,
       });
       return {
+        fov: fovDegrees, sourceFov: runtime.view?.pose.fov ?? pose.fov,
+        aspect: canvas.width / canvas.height,
+        // Even a freshly rendered neighbour has a wider source frustum. Always
+        // project through that frustum, with an identity transformation on fresh frames.
+        reprojection: !isCurrent && coverage && runtime.view && runtime.coveragePose
+          ? runtime.view.toSource(pose) : null,
         texture, coverage, reveal: 1, manifest, ordinal,
-        i: cell.i, j: cell.j, weight: cell.weight, opacity: cell.weight * revealProgress, mode: displayMode,
+        i: cell.i, j: cell.j, weight: cell.weight, opacity: Math.min(cell.weight, revealProgress), mode: displayMode,
+        allowExterior: world?.instance?.coverageClip === false && !manifest.plot?.hardClip,
         skyWeight: cell.skyWeight, revealProgress, unitsPerMeter: cameraFrame.unitsPerMeter,
       };
     };
 
-    const slots = renderSlots.map(drawCell);
+    const slots = drawable.map(drawCell);
     for (const keyLayer of layerStates.keys()) {
       if (!renderKeys.has(keyLayer)) layerStates.delete(keyLayer);
     }
@@ -274,14 +406,32 @@ async function start() {
     if (slots.some(slot => slot.texture)) qualityController.observe(frameMs, now);
     performanceMetrics.recordFrame({ frameMs, cpuMs: performance.now() - frameCpuStarted, renderer });
     performanceHud.update(now);
+
+    if (travel.active) {
+      const destination = host.worlds.get(travelingTo?.worldId);
+      const worldReady = destination?.status === 'ready' && destination.drawn;
+      const descriptor = travel.update(dt, worldReady);
+      if (!travel.active) {
+        finishTravel();
+      } else {
+        travelOverlay.render(descriptor, snapshots.get(travelingTo.worldId), travelingTo.fallback,
+          canvas.clientWidth, canvas.clientHeight);
+      }
+    }
+
+    if (minimap.visible && !travel.active) {
+      snapshots.update(worldCurrent, now, frameMs);
+      minimap.render(buildMinimapState(position, heading));
+    }
   }
   renderer.setAnimationLoop(frame);
   addEventListener('pagehide', () => writePlayerState(playerStorage, playerStateKey, player.state));
 
   // For previews, tests and debugging from the console.
   window.farSideOfHeaven = {
-    atlas, host, player, renderer, frameInfo, frame,
+    atlas, host, player, renderer, frameInfo, frame, config: CONFIG,
     metrics: performanceMetrics, performanceHud, qualityController,
+    minimap, travel, visited,
   };
   document.documentElement.dataset.ready = 'true';
 }

@@ -1,13 +1,51 @@
 import { describe, it, expect, vi } from 'vitest';
 import { advance, createAtlas, createCellPlacement, metersInCell, toWorldFrame } from '../src/atlas.js';
 import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
-import { createPortalTransition } from '../src/transitions.js';
+import { createPortalTransition, neighborRangeMeters } from '../src/transitions.js';
+import { selectRenderLayers } from '../src/performance.js';
+import { boundary as frozenBoundary } from '../worlds/frozen-battle/world.js';
+import frozenManifest from '../worlds/frozen-battle/world.json';
 import { fetchBoundaryMetadata } from '../src/worlds.js';
 import { boundary as lanternfallBoundary } from '../worlds/lanternfall/world.js';
 import lanternfallManifest from '../worlds/lanternfall/world.json';
 import { boundary as seijakuBoundary, create as createSeijaku } from '../worlds/seijaku/world.js';
 import { boundary as vesperaBoundary } from '../worlds/vespera/world.js';
 import vesperaManifest from '../worlds/vespera/world.json';
+
+describe('Frozen Battle → Lanternfall', () => {
+  const frozen = createBoundaryPlot(frozenBoundary, frozenManifest);
+  const lantern = createBoundaryPlot(lanternfallBoundary, lanternfallManifest);
+  const plotAt = (i, j) => i === 0 && j === 0 ? frozen : lantern;
+
+  it('keeps orbital traversal bounds finite while allowing full authored material depth', () => {
+    expect(frozen.floor).toBe(1);
+    expect(lantern.floor).toBe(1);
+    expect(frozen.impostorClip).toBe(false);
+    expect(lantern.impostorClip).toBe(false);
+    expect(frozen.materialShape).toBeNull();
+    expect(lantern.materialShape).toBeNull();
+    expect(frozen.edges.east).toBeCloseTo(220);
+    expect(lantern.edges.east).toBeCloseTo(300);
+  });
+
+  it.each([[1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2], [0, 1, Math.PI], [0, -1, 0]])(
+    'reveals the aligned orbital neighbour at the correct metric distance (%i, %i)', (di, dj, heading) => {
+      const portal = createPortalTransition(plotAt);
+      expect(neighborRangeMeters(frozen, di, dj)).toBeCloseTo(44);
+      const outside = { i: 0, j: 0, u: di * 0.79, v: dj * 0.79 };
+      const inside = { i: 0, j: 0, u: di * 0.81, v: dj * 0.81 };
+      expect(portal(outside, 0).blend.slots).toHaveLength(1);
+      const enter = portal(inside, 10);
+      const layers = selectRenderLayers(enter.blend.slots, inside, { heading });
+      expect(layers[1]).toMatchObject({ i: di, j: dj, active: true, weight: 0 });
+      expect(portal(inside, 260).blend.slots[1].weight).toBe(1);
+      const crossing = advance({ ...inside, u: di, v: dj }, di, dj, plotAt);
+      const state = portal(crossing, 500);
+      expect(state.blend.slots.find(s => s.i === 0 && s.j === 0)).toMatchObject({ weight: 1, skyWeight: 1 });
+      expect(neighborRangeMeters(lantern, -di, -dj)).toBeCloseTo(60);
+    },
+  );
+});
 
 describe('Vespera shoreline plot', () => {
   const city = createBoundaryPlot(vesperaBoundary, vesperaManifest);
@@ -48,9 +86,10 @@ describe('Vespera shoreline plot', () => {
   ])('crosses the full cardinal edge (%i, %i) at transverse fraction %f', (di, dj, fraction) => {
     const start = { i: 0, j: 0, u: di || fraction, v: dj || fraction };
     const portal = createPortalTransition(plotAt);
-    expect(portal(start).blend.slots.find(slot => slot.i === di && slot.j === dj)?.skyWeight).toBeCloseTo(0.5);
+    expect(portal(start, 0).blend.slots.find(slot => slot.i === di && slot.j === dj)?.skyWeight).toBeUndefined();
     const crossed = advance(start, di, dj, plotAt);
     expect(crossed).toMatchObject({ i: di, j: dj });
+    expect(portal(crossed, 100).blend.slots.find(slot => slot.i === 0 && slot.j === 0)?.skyWeight).toBe(1);
     expect(di ? crossed.v : crossed.u).toBeCloseTo(fraction);
     const meters = metersInCell(crossed, di, dj, plotAt);
     expect(di ? meters.x + di * orbit.edges.west : meters.z + dj * orbit.edges.north).toBeCloseTo(di || dj);
@@ -71,10 +110,11 @@ describe('Vespera shoreline plot', () => {
     },
   );
 
-  it('does not fade in the neighbor geometry when its actual footprint is out of range', () => {
+  it('triggers at the traversal edge even where a rounded footprint leaves a gap', () => {
     const portal = createPortalTransition(plotAt);
     const { slots } = portal({ i: 0, j: 0, u: 1, v: 0.3 }).blend;
-    expect(slots.find(slot => slot.i === 1 && slot.j === 0)).toMatchObject({ weight: 0, skyWeight: 0.5 });
+    expect(slots.find(slot => slot.i === 1 && slot.j === 0)).toMatchObject({ weight: 0, active: true });
+    expect(slots.find(slot => slot.i === 1 && slot.j === 0).skyWeight).toBeUndefined();
   });
 
   it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])(
@@ -86,30 +126,31 @@ describe('Vespera shoreline plot', () => {
       const at = fraction => ({ i: 0, j: 0, u: di || fraction, v: dj || fraction });
       const project = (position, i = di, j = dj) => placement.project(position, i, j, { pin: false });
       const approach = at(0.82);
-      portal(approach);
+      portal(approach, 0);
       const shown = project(approach);
       expect(shown[axis]).toBeCloseTo(0.82 * 300);
       const seam = advance(approach, 8 * dj, 8 * di, plotAt, placement);
-      portal(seam);
+      portal(seam, 300);
       const preview = project(seam);
       expect(preview[axis] - shown[axis]).toBeCloseTo(8 * (di || dj));
 
       const arrived = advance(seam, di, dj, plotAt, placement);
       const from = project(seam, 0, 0);
-      expect(portal(arrived).departedCell).toEqual({ i: 0, j: 0 });
+      expect(portal(arrived, 400).departedCell).toEqual({ i: 0, j: 0 });
       expect(project(arrived)[axis]).toBeCloseTo(preview[axis]);
       expect(project(arrived, 0, 0)[axis]).toBeCloseTo(from[axis]);
       expect(project(arrived)[normal] - preview[normal]).toBeCloseTo(di || dj);
       expect(project(arrived, 0, 0)[normal] - from[normal]).toBeCloseTo(di || dj);
       expect(placement.delta(seam, arrived)).toEqual({ x: di, z: dj });
       const reversed = advance(arrived, -di * 2, -dj * 2, plotAt, placement);
-      portal(reversed);
+      portal(reversed, 500);
       expect(project(reversed)[axis]).toBeCloseTo(preview[axis]);
 
-      const far = advance(reversed, -di * 40, -dj * 40, plotAt, placement);
-      expect(portal(far).blend.slots.some(slot => slot.i === di && slot.j === dj)).toBe(false);
+      const far = advance(reversed, -di * 150, -dj * 150, plotAt, placement);
+      portal(far, 600);
+      expect(portal(far, 2500).blend.slots.some(slot => slot.i === di && slot.j === dj)).toBe(false);
       const later = at(0.2);
-      portal(later);
+      portal(later, 2600);
       expect(project(later)[axis]).toBeCloseTo(60);
     },
   );

@@ -16,6 +16,21 @@ describe('validateWorldBoundary', () => {
     expect(validateWorldBoundary({ plot: { center: [0, 0] }, shape: circle })).toEqual([]);
   });
 
+  it('validates optional floor and neighbour clipping metadata without changing traversal geometry', () => {
+    const plain = createBoundaryPlot({ shape: rect }, {});
+    const elevated = createBoundaryPlot({ shape: rect, floor: 1, impostorClip: true, materialShape: 'unbounded' }, {});
+    expect(plain.floor).toBe(0);
+    expect(plain.impostorClip).toBe(false);
+    expect(elevated.floor).toBe(1);
+    expect(elevated.impostorClip).toBe(true);
+    expect(elevated.edges).toEqual(plain.edges);
+    expect(elevated.shape).toEqual(plain.shape);
+    expect(elevated.materialShape).toBeNull();
+    expect(validateWorldBoundary({ shape: rect, floor: '1', impostorClip: 1 })).toEqual([
+      'floor must be a finite level', 'impostorClip must be boolean',
+    ]);
+  });
+
   it('reports malformed containers and rectangle fields', () => {
     expect(validateWorldBoundary(null)).toEqual(['boundary must be an object']);
     expect(validateWorldBoundary({ shape: null })).toEqual(['shape must be an object']);

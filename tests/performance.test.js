@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createQualityController, estimateRenderTargetBytes, QUALITY_TIERS,
+  createQualityController, estimateRenderTargetBytes, QUALITY_TIERS, IMPOSTOR_OVERSCAN, impostorFov,
   rememberImpostorRefresh, qualityTierIndex, coverageScaleForCell, renderScaleForCell, selectRenderLayers, shouldRefreshImpostor,
 } from '../src/performance.js';
 
@@ -45,6 +45,13 @@ describe('render layer selection', () => {
     expect(selectRenderLayers(slots, current, { heading: 0 })).toEqual([current, north]);
     expect(selectRenderLayers(slots, current, { heading: Math.PI })).toEqual([current, south]);
     expect(selectRenderLayers([current, south], current, { heading: 0 })).toEqual([current, south]);
+  });
+
+  it('selects the aligned edge neighbour at the beginning of its zero-opacity reveal', () => {
+    const current = { i: 0, j: 0, weight: 1 };
+    const north = { i: 0, j: -1, active: true, weight: 0, distance: 30 };
+    const diagonal = { i: 1, j: -1, active: true, weight: 1, distance: 32 };
+    expect(selectRenderLayers([current, diagonal, north], current, { heading: 0 })).toEqual([current, north]);
   });
 
   it('holds a sky-only seam contributor even when the player looks toward another neighbour', () => {
@@ -101,9 +108,10 @@ describe('quality tiers and representation modes', () => {
     const quality = QUALITY_TIERS[0];
     expect(renderScaleForCell({ isCurrent: true, quality })).toBe(1);
     expect(renderScaleForCell({ sameWorldAsCurrent: true, quality })).toBe(1);
-    expect(renderScaleForCell({ quality })).toBe(quality.impostorScale);
-    expect(coverageScaleForCell({ isCurrent: true, quality })).toBe(quality.currentCoverageScale);
-    expect(coverageScaleForCell({ quality })).toBeLessThan(renderScaleForCell({ quality }));
+    expect(renderScaleForCell({ quality })).toBeCloseTo(quality.impostorScale * IMPOSTOR_OVERSCAN);
+    expect(coverageScaleForCell({ isCurrent: true, quality })).toBe(1);
+    expect(coverageScaleForCell({ quality })).toBe(renderScaleForCell({ quality }));
+    expect(Math.tan(impostorFov(60) * Math.PI / 360) / Math.tan(Math.PI / 6)).toBeCloseTo(IMPOSTOR_OVERSCAN);
   });
 });
 

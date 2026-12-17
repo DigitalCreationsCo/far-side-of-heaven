@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>World Pair Workbench · Far Side Of Heaven (Dev Only)</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/src/fonts/die-grotesk-b-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/src/fonts/die-grotesk-b-medium.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/dev/pairs.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/src/three-shared.js",
+      "three/addons/": "/vendor/three/addons/",
+      "three/examples/jsm/": "/vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="workbench" class="wb-shell">
+    <main class="wb-stage">
+      <header class="wb-topbar">
+        <div class="wb-brand">
+          <strong>World Pair Workbench</strong>
+          <span class="wb-badge">Dev Only · Not Bundled</span>
+          <a class="wb-link" href="/">Main Client</a>
+        </div>
+        <div class="wb-telemetry" id="telemetry-bar">
+          <span class="wb-stat"><b>Resident</b><i data-t="resident">0/3</i></span>
+          <span class="wb-stat"><b>Targets</b><i data-t="targets">0 · 0MB</i></span>
+          <span class="wb-stat"><b>Calls / Tris</b><i data-t="raster">0 / 0</i></span>
+          <span class="wb-stat"><b>JS Heap</b><i data-t="heap">n/a</i></span>
+          <span class="wb-stat"><b>Grid</b><i data-t="sweep">live</i></span>
+        </div>
+        <div class="wb-actions">
+          <div class="wb-step-group" aria-label="Quick seam offset">
+            <button type="button" class="wb-btn wb-btn-sm" data-step="-20">-20m</button>
+            <button type="button" class="wb-btn wb-btn-sm" data-step="-5">-5m</button>
+            <button type="button" class="wb-btn wb-btn-sm" data-step="-0.5">-0.5m</button>
+            <button type="button" class="wb-btn wb-btn-sm" data-step="0">0m</button>
+            <button type="button" class="wb-btn wb-btn-sm" data-step="0.5">+0.5m</button>
+            <button type="button" class="wb-btn wb-btn-sm" data-step="5">+5m</button>
+          </div>
+          <button type="button" id="btn-refresh-all" class="wb-btn wb-btn-primary">Refresh All</button>
+          <button type="button" id="btn-pause" class="wb-btn">Pause</button>
+          <button type="button" id="btn-release" class="wb-btn wb-btn-danger" title="Dispose all resident worlds and GPU render targets">Unload GPU</button>
+        </div>
+      </header>
+
+      <section class="wb-grid-wrap">
+        <div class="wb-grid" id="pair-grid"></div>
+      </section>
+    </main>
+
+    <aside class="wb-sidebar" aria-label="Workbench controls">
+      <div class="wb-persist-bar">
+        <div class="wb-persist-status">
+          <span id="status-unsaved" class="wb-pill">Clean vs Saved</span>
+          <span id="status-git" class="wb-pill">Git …</span>
+        </div>
+        <div class="wb-persist-row">
+          <button type="button" id="btn-undo" class="wb-btn wb-btn-sm" disabled>Undo</button>
+          <button type="button" id="btn-redo" class="wb-btn wb-btn-sm" disabled>Redo</button>
+          <button type="button" id="btn-save" class="wb-btn wb-btn-sm wb-btn-primary">Save to Code</button>
+          <button type="button" id="btn-undo-save" class="wb-btn wb-btn-sm" disabled>Undo Save</button>
+        </div>
+        <div class="wb-persist-row">
+          <button type="button" id="btn-redo-save" class="wb-btn wb-btn-sm" disabled>Redo Save</button>
+          <button type="button" id="btn-reset-saved" class="wb-btn wb-btn-sm">Reset → Saved</button>
+          <button type="button" id="btn-reset-committed" class="wb-btn wb-btn-sm wb-btn-danger">Reset → HEAD</button>
+          <button type="button" id="btn-diff" class="wb-btn wb-btn-sm">Diff / Git</button>
+        </div>
+        <p id="persist-message" class="wb-message" aria-live="polite"></p>
+      </div>
+
+      <div class="wb-search-wrap">
+        <input id="var-search" type="search" placeholder="Filter variables (e.g. haze, fade, overscan, fov)…" autocomplete="off">
+      </div>
+
+      <div id="sidebar-sections" class="wb-sections"></div>
+    </aside>
+  </div>
+
+  <dialog id="diff-dialog" class="wb-dialog">
+    <header class="wb-dialog-head">
+      <h2>Tuning Diff &amp; Git Checkpoint</h2>
+      <button type="button" id="btn-diff-close" class="wb-btn wb-btn-sm">×</button>
+    </header>
+    <div class="wb-dialog-body">
+      <div class="wb-commit-box">
+        <input id="commit-message" type="text" value="Update engine tuning parameters" placeholder="Commit message for src/tuning.js">
+        <button type="button" id="btn-git-commit" class="wb-btn wb-btn-sm wb-btn-primary">Commit src/tuning.js</button>
+        <button type="button" id="btn-export-json" class="wb-btn wb-btn-sm">Copy JSON</button>
+        <button type="button" id="btn-import-json" class="wb-btn wb-btn-sm">Import JSON</button>
+      </div>
+      <textarea id="import-json-box" class="wb-import-box" hidden placeholder="Paste tuning JSON here and click Apply JSON…"></textarea>
+      <div class="wb-import-actions" id="import-json-actions" hidden>
+        <button type="button" id="btn-apply-json" class="wb-btn wb-btn-sm wb-btn-primary">Apply JSON</button>
+        <button type="button" id="btn-cancel-json" class="wb-btn wb-btn-sm">Cancel</button>
+      </div>
+      <div id="diff-content" class="wb-diff-content"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/dev/pairs-app.js"></script>
+</body>
+</html>

@@ -38,10 +38,13 @@ export default T;`;
 
 /** Rewrites a page so every three.js import resolves to the host's copy. Exported for tests. */
 export function rewritePage(html, { urlPage, urlShim, urlAddons }) {
-  const importMap = JSON.stringify({ imports: { three: urlShim, 'three/addons/': urlAddons, 'three/examples/jsm/': urlAddons } });
+  // An import map prefix and a CDN directory rewrite both only work with the trailing slash, and
+  // Vite hands `.../three/addons/` back as `.../three/addons`; a slashless prefix blocks every import.
+  const addons = urlAddons.replace(/\/+$/, '') + '/';
+  const importMap = JSON.stringify({ imports: { three: urlShim, 'three/addons/': addons, 'three/examples/jsm/': addons } });
   let rewritten = html.replace(/<script\s+type=["']importmap["'][^>]*>[\s\S]*?<\/script>/gi, '');
   rewritten = rewritten
-    .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/examples\/jsm\//g, urlAddons)
+    .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/examples\/jsm\//g, addons)
     .replace(/https:\/\/[^"'\s)]*three(?:@|\.js\/)[\d.]+\/build\/three\.module(?:\.min)?\.js/g, urlShim)
     .replaceAll('https://cdn.jsdelivr.net/npm/meshoptimizer@1.2.0/meshopt_decoder.mjs',
       new URL('../vendor/meshoptimizer/meshopt_decoder.mjs', import.meta.url).href);

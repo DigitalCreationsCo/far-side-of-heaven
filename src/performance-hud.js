@@ -36,7 +36,7 @@ export function createPerformanceHud({
   root.innerHTML = `
     <header class="perf-hud-header">
       <div><span class="perf-kicker">${APP_NAME}</span><strong data-m="fps">—</strong><span class="perf-unit">fps</span></div>
-      <kbd>P</kbd>
+      <button type="button" aria-label="Hide performance (P)">P</button>
     </header>
     <section class="perf-grid" aria-label="Frame timing">
       <span>avg</span><b data-m="frame-avg">—</b><span>p95</span><b data-m="frame-p95">—</b>
@@ -156,6 +156,7 @@ export function createPerformanceHud({
     catch (error) { console.warn('[perf-hud] failed to render metrics', error); }
   }
 
+  root.querySelector('button').onclick = () => setVisible(false);
   documentRef.addEventListener('keydown', onKeydown);
   setVisible(initiallyVisible);
 

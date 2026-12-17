@@ -35,6 +35,15 @@ describe('streaming prefetch boundaries', () => {
     }
   });
 
+  it('maintains a build and fetch lead before the new reveal threshold on large plots', () => {
+    expect(prefetchDepths({ halfSize: 220 }).east).toBe(164);
+    expect(assetPrefetchDepths({ halfSize: 220 }).east).toBe(209);
+    expect(prefetchDepths({ halfSize: 300 }).east).toBe(180);
+    expect(assetPrefetchDepths({ halfSize: 300 }).east).toBe(240);
+    expect(prefetchDepths({ halfSize: 10000 }).east).toBe(2120);
+    expect(assetPrefetchDepths({ halfSize: 10000 }).east).toBe(2180);
+  });
+
   it('keeps legacy scalar prefetch behaviour compatible', () => {
     const atlas = { worldAt: (i, j) => ({ id: `${i},${j}`, halfSize: 100 }) };
     expect(prefetchDepths(atlas.worldAt(0, 0))).toEqual({ west: 80, east: 80, north: 80, south: 80 });

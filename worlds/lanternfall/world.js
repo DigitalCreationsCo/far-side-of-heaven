@@ -1,7 +1,9 @@
+import { indexRepeatedVertices } from '../../src/index-instances.js';
 // Lanternfall by RezAIT00. upstream/src is the original source, unmodified. This file replaces
 // upstream/src/main.js: same assembly, but with the host's renderer, and the battle held at the
 // moment the carrier crosses so the player can walk (or float) among the ships at true scale.
 import * as THREE from 'three';
+import { createCelestialCoverage, createDisplacedCoverageProxy } from '../../src/celestial-coverage.js';
 
 const HELD_TIME = 29, DRIFT_SECONDS = 1.2;   // the carrier pass; a slow back-and-forth keeps it alive
 const PLOT_CENTER = [69.4998256160668, -16712.568837328407], PLOT_YAW = 2.347872851341367, PLOT_RADIUS = 300;
@@ -9,8 +11,12 @@ const PLOT_CENTER = [69.4998256160668, -16712.568837328407], PLOT_YAW = 2.347872
 // Measured from the opening camera at HELD_TIME. Space is unbounded upstream; this circle is the
 // adapter's intended human-scale plot around the carrier crossing.
 export const boundary = {
+  floor: 1,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: PLOT_CENTER, radius: PLOT_RADIUS },
+  // The walkable cell is not a material closure: entire ships and celestial bodies
+  // have authored depth outside this human-scale circle.
+  materialShape: 'unbounded',
 };
 
 
@@ -148,7 +154,7 @@ function updateInstancedLod(entries, camera, heightPixels) {
   }
 }
 
-export async function create({ renderer, followCameras, breathe, quality: hostQuality }) {
+export async function create({ renderer, camera: hostCamera, followCameras, breathe, quality: hostQuality }) {
   const [
     { createFighters }, { createWarden }, { createHollow },
     { createSky }, { createVFX }, { createFilm }, { reserves },
@@ -191,33 +197,56 @@ export async function create({ renderer, followCameras, breathe, quality: hostQu
   };
   const cfg = { samples: 1, reserves: 'on' };
   const params = { ...ctx, scenes, cameras, modules, drawPasses, role: '', camera: '', object: '', cfg };
+  // Lanternfall has a camera-relative far scene. Its planet positions are already
+  // translated by the eye, so moving that camera again double-counts translation.
+  // During play use the host eye for planet placement rather than the film's scripted eye.
+  let useHostEye = false;
+  const updatePlanets = planets.update;
+  planets.update = (time, position, location) => updatePlanets(time,
+    useHostEye ? hostCamera.position : position, location);
   const film = await createFilm(params);
   reserves(params, film);
-  followCameras();
+  followCameras({ relativeCameras: [cameras.far] });
   await film.render(HELD_TIME);
 
+  indexRepeatedVertices(scenes.near);
   const qualityTier = typeof hostQuality === 'string' ? hostQuality : hostQuality?.name ?? 'high';
   const economy = matchMedia('(pointer: coarse)').matches || ['low', 'critical'].includes(qualityTier);
   const lodEntries = economy
     ? registerInstancedLod(scenes.near.children.filter(child => /^(Warden|Hollow|Kestrel flight)/.test(child.name)))
     : [];
 
-  // The walkable plot is empty space but the fleet is solid visual material spread kilometres
-  // beyond it. Clipping coverage to the plot cuts ships into sky-coloured silhouettes; treating them
-  // as sky lets moons and other backdrops show through their hulls. Keep the ships as material
-  // coverage, but opt that coverage out of plot clipping. Effects remain atmospheric exclusions.
+  // The ocean shader ray-traces its near surface inside a transparent atmosphere shell.
+  // Its shell must not be a depth proxy. Use the actual sphere and preserve displaced
+  // moon silhouettes with their original vertex shaders, all in the camera-relative frame.
+  const ocean = planets.bodies.ocean;
+  const celestial = createCelestialCoverage({ center: ocean.position, radius: ocean.userData.radius });
+  const moonProxies = planets.bodies.satellites.map(moon => createDisplacedCoverageProxy(moon, {
+    coverageClass: celestial.coverageClass,
+  }));
+  celestial.scene.add(...moonProxies.map(proxy => proxy.mesh));
   const atmosphericBackdrop = scenes.near.children.filter(child => child.name === 'LANTERNFALL • transients'
     || child.name.startsWith('Dart / foreground'));
   const coverageExclude = [modules.sky.far, modules.planets.far, ...atmosphericBackdrop];
 
   const sizeBuffer = new THREE.Vector2();
   return {
-    coverageClip: false,
+    coverageDepthPass: scenes.near,
+    coverageBackdrops: [{
+      scene: celestial.scene,
+      coverageClass: celestial.coverageClass,
+      camera: cameras.far,
+      sync() {
+        celestial.mesh.visible = ocean.visible;
+        for (const proxy of moonProxies) proxy.sync();
+      },
+    }],
     coverageExclude,
     frame: ({ time, camera }) => {
       if (lodEntries.length) {
         updateInstancedLod(lodEntries, camera, renderer.getDrawingBufferSize(sizeBuffer).y);
       }
+      useHostEye = true;
       film.render(HELD_TIME + DRIFT_SECONDS * Math.sin(time * 0.2));
     },
   };

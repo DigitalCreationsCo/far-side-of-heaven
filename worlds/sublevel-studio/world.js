@@ -1,8 +1,12 @@
+import * as THREE from 'three';
+import { optimizeLocalLights } from '../../src/local-lights.js';
+
 // The original single-file page in upstream/index.html is adapted only during the host transform;
 // see src/page-world.js for how it is wired to the shared renderer and camera.
 // The studio floor footprint is a 34 x 34 m room centred near z = -2. Its opening camera is
 // asymmetrically placed within that room and becomes the authoritative plot frame.
 export const boundary = {
+  floor: 0,
   plot: { center: [2.4, 4.8], yaw: 0.22719146680088886 },
   shape: { type: 'rect', center: [0, -2], width: 34, depth: 34, rotation: 0 },
 };
@@ -15,7 +19,7 @@ export const boundary = {
 // byte-for-byte untouched.
 function patchMainModule(html, { dprCap = 1.5, samples = 2 } = {}) {
   if (!html.includes('function drawStatic(tex, t, blobs)')) return html;
-  let patched = html;
+  let patched = html.replace('THREE.PCFSoftShadowMap', 'THREE.PCFShadowMap');
   let patchCount = 0;
   const replaceOnce = (search, replacement, label) => {
     const index = patched.indexOf(search);
@@ -76,6 +80,13 @@ function fallbackDprCap(tier, mobile) {
 function adaptPrivatePostprocessTarget(page, canvas, initialTier, mobile) {
   const api = page.window?.__sblvl;
   if (!api) return page;
+  if (api.scene?.isScene) {
+    optimizeLocalLights(api.scene);
+    if (api.rt?.isWebGLRenderTarget) {
+      api.rt.depthTexture ??= new THREE.DepthTexture(api.rt.width, api.rt.height);
+      page.coverageDepthPass = api.scene;
+    }
+  }
   const pageWindow = page.window;
   const upstreamMaximumDpr = Math.min(Number(pageWindow?.devicePixelRatio) || 1.5, 1.5);
   const upstreamSamples = 2;
@@ -141,5 +152,7 @@ export const create = async ({ loadPage, quality, canvas }) => {
   // Sublevel exposes its render target through __sblvl. Its private half-float MSAA target is
   // expensive because the host composites into yet another target; align its resolution with the
   // host backing store and drop multisampling whenever the active tier is not high.
+  page.groundDatum = 0;
+  page.groundAt = (x, z) => Math.abs(x) <= 17 && Math.abs(z + 2) <= 17 ? 0 : null;
   return adaptPrivatePostprocessTarget(page, canvas, tier, mobile);
 };

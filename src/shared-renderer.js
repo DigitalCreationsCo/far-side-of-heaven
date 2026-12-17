@@ -40,7 +40,7 @@ const IGNORED_METHODS = new Set(['setSize', 'setPixelRatio', 'setDrawingBufferSi
  * @param hooks.onTarget optional observer for private render targets
  * @param hooks.log (level, message) => void
  */
-export function createRendererView(renderer, state, { getOutput, isOwner = () => true, takeOwnership = () => {}, adoptCamera = () => {}, onRender, onTarget, log = () => {} }) {
+export function createRendererView(renderer, state, { getOutput, isOwner = () => true, takeOwnership = () => {}, adoptCamera = () => {}, onRender, renderScene, onTarget, log = () => {} }) {
   let renderDepth = 0;
   if (!renderer) throw new Error('[shared-renderer] the host renderer is required');
   const warned = new Set();
@@ -72,7 +72,7 @@ export function createRendererView(renderer, state, { getOutput, isOwner = () =>
       try {
         if (renderDepth === 1 && camera?.isPerspectiveCamera && camera.fov !== 90) adoptCamera(camera);
         if (renderDepth === 1 && onRender?.(scene, camera)) return;
-        return renderer.render(scene, camera);
+        return renderDepth === 1 && renderScene ? renderScene(scene, camera) : renderer.render(scene, camera);
       } finally { renderDepth--; }
     },
     setClearColor: (color, alpha = 1) => {

@@ -1,173 +1,149 @@
 import { describe, expect, it, vi } from 'vitest';
 import { advance, metersInCell } from '../src/atlas.js';
 import { createBoundaryPlot } from '../src/boundaries.js';
-import { cellCameraFrame, createPortalTransition, followGround, heightInScene, rasterReveal } from '../src/transitions.js';
+import { cellCameraFrame, createPortalTransition, followGround, heightInScene, neighborRangeMeters, rasterReveal, surfaceElevation, FLOOR_HEIGHT_METERS } from '../src/transitions.js';
 import { createStreamingPlan } from '../src/streaming.js';
 
+const slotAt = (state, i, j) => state.blend.slots.find(slot => slot.i === i && slot.j === j);
+const weightAt = (state, i, j) => slotAt(state, i, j)?.weight ?? 0;
+
 describe('neighbor discovery and departure', () => {
-  const a = { i: 0, j: 0, u: 0.99, v: 0 };
-  const b = { i: 1, j: 0, u: -1 + 31 / 300, v: 0 };
-  const garden = { id: 'seijaku', plot: 15 };
-  const orbit = { id: 'lanternfall', plot: createBoundaryPlot({
-    shape: { type: 'circle', center: [0, 0], radius: 300 },
-  }, {}) };
-  const atlas = { worldAt: (i, j) => (i + j) % 2 === 0 ? garden : orbit };
-  const plotAt = (i, j) => atlas.worldAt(i, j).plot;
-  const oldWeight = ({ blend }) => blend.slots.find(slot => slot.i === 0 && slot.j === 0)?.weight ?? 0;
+  const at = (distance, radius = 300) => ({ i: 0, j: 0, u: 1 - distance / radius, v: 0 });
+  const across = (distance, radius = 300) => ({ i: 1, j: 0, u: -1 + distance / radius, v: 0 });
 
-  it('discovers the next world 25 m before the seam even in a narrow starting plot', () => {
-    const plotAt = (i, j) => i === 0 && j === 0
-      ? { west: 20, east: 20, north: 2, south: 26 }
-      : 300;
-    const portal = createPortalTransition(plotAt);
-    const weight = v => portal({ i: 0, j: 0, u: 0, v }).blend.slots
-      .find(slot => slot.i === 0 && slot.j === 1)?.weight ?? 0;
-    expect(weight(1 / 26)).toBeGreaterThan(0);
-    expect(weight(16 / 26)).toBeGreaterThan(0.5);
-    expect(weight(1)).toBeCloseTo(1);
+  it('triggers precisely at the earlier of the outer 20% and 30m from the seam', () => {
+    expect(neighborRangeMeters(100, 1, 0)).toBe(30);
+    expect(neighborRangeMeters(300, 1, 0)).toBe(60);
+    expect(neighborRangeMeters({ west: 50, east: 450, north: 80, south: 200 }, 1, 0)).toBe(90);
+    expect(neighborRangeMeters({ west: 50, east: 450, north: 80, south: 200 }, 1, 1)).toBe(40);
+    const portal = createPortalTransition(() => 300);
+    expect(slotAt(portal(at(60.01), 0), 1, 0)).toBeUndefined();
+    expect(slotAt(portal(at(60), 10), 1, 0)).toMatchObject({ active: true, weight: 0 });
+    expect(weightAt(portal(at(60), 135), 1, 0)).toBeCloseTo(0.5);
+    expect(weightAt(portal(at(60), 260), 1, 0)).toBe(1);
+    expect(weightAt(portal(at(58), 500), 1, 0)).toBe(1);
   });
 
-  it('uses the same range on approach and departure from a small circular footprint', () => {
-    const plot = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 10 } }, {});
-    const portal = createPortalTransition(i => i === 0 ? plot : 100);
-    const atDistance = distance => ({ i: 1, j: 0, u: -1 + distance / 100, v: 0 });
-    expect(oldWeight(portal(atDistance(16.01)))).toBe(0);
-    expect(oldWeight(portal(atDistance(8)))).toBeCloseTo(0.5);
-    portal(a);
-    expect(oldWeight(portal(atDistance(8)))).toBeCloseTo(0.5);
-    expect(oldWeight(portal(atDistance(15.9)))).toBeGreaterThan(0);
-    expect(oldWeight(portal(atDistance(16.01)))).toBe(0);
-  });
-
-  it('holds at the same distance and releases beyond the garden footprint fade', () => {
-    const portal = createPortalTransition(plotAt);
-    const plan = createStreamingPlan(atlas);
-    plan(a, portal(a, 0).blend);
-    const near = { ...b, u: -1 + 0.5 / 300 };
-    const crossing = portal(near, 1000);
-    expect(crossing.departedCell).toEqual({ i: 0, j: 0 });
-    expect(plan(near, crossing.blend)).toContain(garden.id);
-    expect(portal(near, 1400)).toBe(crossing);
-    const middle = { ...b, u: -1 + 15 / 300 };
-    const midway = portal(middle, 1450);
-    expect(oldWeight(midway)).toBeCloseTo(0.5);
-    expect(oldWeight(midway)).toBeLessThan(oldWeight(crossing));
-    expect(plan(middle, midway.blend)).toContain(garden.id);
-    const stopped = portal(b, 1300);
-    expect(stopped.departedCell).toBeNull();
-    expect(oldWeight(stopped)).toBe(0);
-    expect(plan(b, stopped.blend, undefined, stopped.departingOutsideRange)).toEqual([orbit.id]);
-    expect(portal(b, 1400)).toBe(stopped);
-    expect(oldWeight(portal({ ...b, v: 0.01 }))).toBe(0);
-    expect(oldWeight(portal(near, 1700))).toBeGreaterThan(0);
-  });
-
-  it('treats the cell just exited as a neighbour even on immediate reversal', () => {
-    const portal = createPortalTransition(() => 10);
-    portal(a);
-    const near = { ...b, u: -0.99 };
-    expect(portal(near).departedCell).toEqual({ i: 0, j: 0 });
-    expect(portal(a).departedCell).toEqual({ i: 1, j: 0 });
-    expect(portal(a).blend.slots.find(slot => slot.i === 1 && slot.j === 0).weight).toBeGreaterThan(0.99);
-  });
-
-  it('does not keep the garden loaded in a different cell beside a curved boundary', () => {
-    const portal = createPortalTransition(plotAt);
-    const plan = createStreamingPlan(atlas);
-    plan(a, portal(a, 0).blend);
-    const onWestSeam = { ...b, u: -0.999 };
-    plan(onWestSeam, portal(onWestSeam, 50).blend);
-    const farWest = { ...onWestSeam, u: -0.89 };
-    const { blend } = portal(farWest, 350);
-    expect(blend.slots.filter(slot => slot.visible)).toEqual([{ i: 1, j: 0, visible: true, weight: 1 }]);
-    expect(plan(farWest, blend)).toEqual([orbit.id]);
-  });
-
-  it('caps large worlds at 30 m independent of the receiving plot size', () => {
-    const sample = (receiving, distance) => {
-      const portal = createPortalTransition(i => i === 0 ? orbit.plot : receiving);
-      portal(a);
-      return oldWeight(portal({ ...b, u: -1 + distance / receiving }));
-    };
-    expect(sample(20, 15)).toBeCloseTo(0.5);
-    expect(sample(300, 15)).toBeCloseTo(0.5);
-    expect(sample(300, 29.99)).toBeGreaterThan(0);
-    expect(sample(300, 30.01)).toBe(0);
-  });
-
-  it('uses authored diameter in metres for a rotated rectangular plot', () => {
-    const rectangle = createBoundaryPlot({ shape: {
-      type: 'rect', center: [0, 0], width: 12, depth: 16, rotation: 0.3,
+  it('uses metric authored edges rather than raw scene units or destination diameter', () => {
+    const plot = createBoundaryPlot({ shape: {
+      type: 'rect', center: [0, 0], width: 1600, depth: 400, rotation: 0.3,
     }, plot: { center: [0, 0], yaw: -0.3 } }, { unitsPerMeter: 2 });
-    const portal = createPortalTransition(i => i === 0 ? rectangle : 100);
-    expect(oldWeight(portal({ ...b, u: -0.96 }))).toBeCloseTo(0.5); // 4 m from a 10 m diameter
+    expect(neighborRangeMeters(plot, 1, 0)).toBeCloseTo(80);
+    expect(neighborRangeMeters(plot, 0, 1)).toBe(30);
+    const portal = createPortalTransition(i => i === 0 ? plot : 1);
+    expect(slotAt(portal(at(80.01, 400), 0), 1, 0)).toBeUndefined();
+    expect(slotAt(portal(at(79.99, 400), 100), 1, 0)?.active).toBe(true);
   });
 
-  it('keeps a nearby diagonal departure fading when the arrival slots point the other way', () => {
-    const portal = createPortalTransition((i, j) => i === 0 && j === 0 ? 10 : 0.1);
-    portal({ i: 0, j: 0, u: 0.99, v: 0.99 });
-    const frame = portal({ i: 1, j: 1, u: 0.1, v: 0.1 });
-    expect(frame.departedCell).toEqual({ i: 0, j: 0 });
-    expect(oldWeight(frame)).toBeGreaterThan(0.1);
+  it('holds the departed layer at full opacity until leaving the receiving edge band', () => {
+    const portal = createPortalTransition(i => i === 0 ? 100 : 300);
+    portal(at(1, 100), 0);
+    const entry = portal(across(1), 300);
+    expect(entry.departedCell).toEqual({ i: 0, j: 0 });
+    expect(weightAt(entry, 0, 0)).toBe(1);
+    expect(weightAt(portal(across(59), 2300), 0, 0)).toBe(1);
+    expect(weightAt(portal(across(60.01), 2400), 0, 0)).toBe(1);
+    expect(weightAt(portal(across(60.01), 2525), 0, 0)).toBeCloseTo(0.5);
+    const far = portal(across(60.01), 2650);
+    expect(slotAt(far, 0, 0)).toBeUndefined();
+    expect(far.departedCell).toBeNull();
+    expect(far.departingOutsideRange).toEqual({ i: 0, j: 0 });
+    expect(portal(across(60.01), 3000)).toBe(far);
   });
 
-  it('does not rebuild a departed scene on approach before entering its distance range', () => {
-    const portal = createPortalTransition(plotAt);
+  it('reverses either geometry fade without jumping and finishes at rest', () => {
+    const portal = createPortalTransition(() => 300);
+    portal(at(60), 0);
+    expect(weightAt(portal(at(61), 125), 1, 0)).toBeCloseTo(0.5);
+    expect(weightAt(portal(at(60), 175), 1, 0)).toBeCloseTo(0.216);
+    expect(weightAt(portal(at(60), 350), 1, 0)).toBe(1);
+    portal(at(61), 400);
+    expect(weightAt(portal(at(61), 525), 1, 0)).toBeCloseTo(0.5);
+    expect(slotAt(portal(at(61), 650), 1, 0)).toBeUndefined();
+  });
+
+  it('keeps diagonal reveals confined to the relevant corner', () => {
+    const portal = createPortalTransition(() => 300);
+    const position = { i: 0, j: 0, u: 0.9, v: 0 };
+    expect(slotAt(portal(position, 0), 1, 1)).toBeUndefined();
+    const corner = { ...position, v: 0.9 };
+    expect(slotAt(portal(corner, 10), 1, 1)?.active).toBe(true);
+    expect(weightAt(portal(corner, 260), 1, 1)).toBe(1);
+  });
+
+  it('requests at zero opacity and releases after both the departure and sky finish', () => {
+    const garden = { id: 'garden', plot: 100 };
+    const orbit = { id: 'orbit', plot: 300 };
+    const atlas = { worldAt: (i, j) => (i === 0 && j === 0) ? garden : orbit };
+    const portal = createPortalTransition((i,j) => atlas.worldAt(i,j).plot);
     const plan = createStreamingPlan(atlas);
-    for (const position of [a, { ...b, u: -0.8 }, { ...b, u: -0.89 }]) {
-      const { blend, departingOutsideRange } = portal(position);
-      const ids = plan(position, blend, undefined, departingOutsideRange);
-      if (departingOutsideRange) expect(ids).toEqual([orbit.id]);
-    }
+    const near = at(29, 100);
+    expect(plan(near, portal(near, 0).blend)).toContain(orbit.id);
+    const entry = across(1);
+    expect(plan(entry, portal(entry, 300).blend)).toContain(garden.id);
+    const far = across(100);
+    expect(plan(far, portal(far, 400).blend)).toContain(garden.id);
+    const skyOnly = portal(far, 650);
+    expect(slotAt(skyOnly, 0, 0)).toMatchObject({ weight: 0 });
+    expect(plan(far, skyOnly.blend)).toContain(garden.id);
+    const finished = portal(far, 2200);
+    expect(plan(far, finished.blend, undefined, finished.departingOutsideRange)).toEqual([orbit.id]);
   });
 });
 
 describe('sky seam transition', () => {
-  const slotAt = (state, i, j) => state.blend.slots.find(slot => slot.i === i && slot.j === j);
-
-  it('crossfades 10 m on either side of an asymmetric seam and reverses without a reset', () => {
+  const a = { i: 0, j: 0, u: 1, v: 0 };
+  const b = { i: 1, j: 0, u: -0.999, v: 0 };
+  it('does not change sky before crossing; completes a 1.9s shift even at rest', () => {
     const portal = createPortalTransition(i => i === 0 ? 50 : 100);
-    const at = distance => distance <= 0
-      ? { i: 0, j: 0, u: 1 + distance / 50, v: 0 }
-      : { i: 1, j: 0, u: -1 + distance / 100, v: 0 };
-    const share = distance => {
-      const neighbor = slotAt(portal(at(distance)), distance > 0 ? 0 : 1, 0)?.skyWeight ?? 0;
-      return distance <= 0 ? neighbor : 1 - neighbor;
-    };
-    expect(slotAt(portal(at(-15)), 1, 0).weight).toBeCloseTo(0.5);
-    expect(share(-15)).toBe(0);
-    expect(share(-10)).toBe(0);
-    expect(share(-5)).toBeCloseTo(0.15625);
-    expect(share(0)).toBeCloseTo(0.5);
-    expect(share(0.001)).toBeCloseTo(0.5);
-    expect(share(5)).toBeCloseTo(0.84375);
-    expect(share(10)).toBeCloseTo(1);
-    expect(share(-5)).toBeCloseTo(0.15625);
+    expect(slotAt(portal({ ...a, u: 0.9 }, 0), 1, 0).skyWeight).toBeUndefined();
+    expect(slotAt(portal(a, 500), 1, 0).skyWeight).toBeUndefined();
+    expect(slotAt(portal(b, 1000), 0, 0).skyWeight).toBe(1);
+    expect(slotAt(portal(b, 1950), 0, 0).skyWeight).toBeCloseTo(0.5);
+    expect(slotAt(portal(b, 2899), 0, 0).skyWeight).toBeGreaterThan(0);
+    expect(slotAt(portal(b, 2900), 0, 0).skyWeight).toBeUndefined();
   });
 
-  it('uses the actual gate and does not crossfade through closed walls or non-overlapping seams', () => {
+  it('reverses the same seam from the current sky mixture', () => {
+    const portal = createPortalTransition(() => 100);
+    portal(a, 0);
+    portal(b, 100);
+    const share = slotAt(portal(b, 575), 0, 0).skyWeight;
+    expect(share).toBeCloseTo(0.84375);
+    expect(slotAt(portal(a, 575), 1, 0).skyWeight).toBeCloseTo(1 - share);
+    expect(slotAt(portal(a, 1525), 1, 0).skyWeight).toBeCloseTo((1 - share) / 2);
+    expect(slotAt(portal(a, 2475), 1, 0).skyWeight).toBeUndefined();
+  });
+
+  it('does not change sky at a closed wall, but starts as soon as a gate is crossed', () => {
     const gated = { west: 25, east: 25, north: 25, south: 25, openings: [{ side: 'south', span: [-1, 1] }] };
-    const portal = createPortalTransition((i, j) => i === 0 && j === 0 ? gated : 5);
-    const origin = { i: 0, j: 0, u: 0, v: 0 };
-    expect(slotAt(portal({ ...origin, v: -1 }), 0, -1).skyWeight).toBeUndefined();
-    expect(slotAt(portal({ ...origin, v: 1, u: 0.52 }), 0, 1)?.skyWeight).toBeUndefined();
-    expect(slotAt(portal({ ...origin, v: 1, u: 0.2 }), 0, 1).skyWeight).toBeLessThan(0.5);
-    expect(slotAt(portal({ ...origin, v: 1 }), 0, 1).skyWeight).toBeCloseTo(0.5);
-    expect(slotAt(portal({ ...origin, j: 1, v: -0.999 }), 0, 0).skyWeight).toBeCloseTo(0.5);
+    const plotAt = (i, j) => i === 0 && j === 0 ? gated : 50;
+    const portal = createPortalTransition(plotAt);
+    const wall = { ...a, u: 0.5, v: 1 };
+    const blocked = advance(wall, 0, 1, plotAt);
+    portal(wall, 0);
+    expect(blocked).toEqual(wall);
+    expect(portal(blocked, 100).blend.slots.every(slot => !slot.skyWeight)).toBe(true);
+    const gate = { ...wall, u: 0 };
+    portal(gate, 200);
+    const entered = advance(gate, 0, 1, plotAt);
+    expect(slotAt(portal(entered, 300), 0, 0).skyWeight).toBe(1);
   });
 
-  it('can render a sky-only neighbour when its geometry has a shorter discovery range', () => {
-    const portal = createPortalTransition(i => i === 0 ? 50 : 1);
-    const slot = slotAt(portal({ i: 0, j: 0, u: 0.9, v: 0 }), 1, 0);
-    expect(slot).toMatchObject({ weight: 0, skyWeight: 0.15625 });
+  it('does not start a sky transition when fast travel jumps to an adjacent cell', () => {
+    const portal = createPortalTransition(() => 100);
+    portal(a, 0);
+    expect(portal(b, 100, { crossedBorder: false }).blend.slots.every(slot => !slot.skyWeight)).toBe(true);
   });
 
-  it('keeps the just-crossed sky at an adjacent corner', () => {
-    const portal = createPortalTransition(() => 50);
-    portal({ i: 0, j: 0, u: 0.99, v: 1 });
-    const state = portal({ i: 1, j: 0, u: -0.9, v: 1 });
-    expect(slotAt(state, 0, 0).skyWeight).toBeCloseTo(0.15625);
-    expect(slotAt(state, 1, 1).skyWeight).toBeUndefined();
+  it('retains sky independent of geometry and does not start transitions on distant teleports', () => {
+    const portal = createPortalTransition(() => 100);
+    portal(a, 0);
+    expect(slotAt(portal(b, 100), 0, 0).skyWeight).toBe(1);
+    const far = { ...b, u: 0 };
+    portal(far, 200);
+    expect(slotAt(portal(far, 450), 0, 0)).toMatchObject({ weight: 0, skyWeight: expect.any(Number) });
+    expect(portal({ ...b, i: 10 }, 500).blend.slots.every(slot => !slot.skyWeight)).toBe(true);
   });
 });
 
@@ -203,6 +179,22 @@ describe('shared atlas elevation', () => {
     expect(heightInScene(a, 0, lift)).toBeCloseTo((1.7 + lift) * 2);
     expect(heightInScene(b, 0, lift)).toBeCloseTo(350000 + lift * 4);
     expect(heightInScene(c, 0, lift)).toBeCloseTo(7 + 1.7 + lift);
+  });
+
+  it('uses floor levels to lift an entire scene while preserving its authored opening view and metric scale', () => {
+    const meters = { x: 0, z: 0 };
+    const orbital = { ...film, plot: { floor: 1 } };
+    const a = cellCameraFrame(garden, null, meters, 0);
+    const b = cellCameraFrame(orbital, filmWorld, meters, 0);
+    expect(b.floorMeters).toBe(FLOOR_HEIGHT_METERS);
+    expect(heightInScene(b, FLOOR_HEIGHT_METERS, 0)).toBeCloseTo(filmWorld.adoption.anchor.y);
+    // At a ground-world seam the orbital scene's authored eye is a full floor above the camera.
+    expect((filmWorld.adoption.anchor.y - heightInScene(b, 0, 0)) / b.unitsPerMeter).toBeCloseTo(FLOOR_HEIGHT_METERS);
+    expect((heightInScene(a, FLOOR_HEIGHT_METERS, 0) - heightInScene(a, 0, 0)) / a.unitsPerMeter).toBeCloseTo(FLOOR_HEIGHT_METERS);
+    expect(surfaceElevation(b, {})).toBeNull(); // An elevated orbit still has no collision floor.
+    const raised = cellCameraFrame({ ...terraced, plot: { floor: 1 } }, terracedWorld, meters, 0);
+    expect(surfaceElevation(raised, terracedWorld.instance)).toBe(FLOOR_HEIGHT_METERS + 2);
+    expect(heightInScene(raised, FLOOR_HEIGHT_METERS + 2, 0)).toBeCloseTo(10.7);
   });
 
   it('uses only the current walkable surface and smooths in metres, not in per-scene units', () => {
