@@ -10,7 +10,7 @@ export const boundary = {
   plot: { center: [2.4, 4.8], yaw: 0 },
   shape: { type: 'rect', center: [0, -2], width: 34, depth: 34, rotation: 0 },
   hardClip: true,
-  impostorClip: true,
+  // impostorClip: true, // Using wall paint instead to mask clipping
 };
 
 
@@ -88,6 +88,17 @@ function adaptPrivatePostprocessTarget(page, canvas, initialTier, mobile) {
       api.rt.depthTexture ??= new THREE.DepthTexture(api.rt.width, api.rt.height);
       page.coverageDepthPass = api.scene;
     }
+    // Paint the right wall darker to mask clipping artifacts at the boundary.
+    // The right wall (wallR) is positioned at x=13.6 with rotation -PI/2.
+    api.scene.traverse(object => {
+      if (object.isMesh && object.name === 'wallR') {
+        if (object.material?.color) {
+          object.material.color.setHex(0x1a1a1a);
+          object.material.roughness = 0.95;
+          console.debug('[sublevel-studio] painted right wall to mask clipping');
+        }
+      }
+    });
   }
   const pageWindow = page.window;
   const upstreamMaximumDpr = Math.min(Number(pageWindow?.devicePixelRatio) || 1.5, 1.5);
@@ -156,6 +167,6 @@ export const create = async ({ loadPage, quality, canvas }) => {
   // host backing store and drop multisampling whenever the active tier is not high.
   page.groundDatum = 0.16;
   page.groundAt = (x, z) => Math.abs(x) <= 17 && Math.abs(z + 2) <= 17 ? 0 : null;
-  // page.coverageClip = true;
+  page.coverageClip = true;
   return adaptPrivatePostprocessTarget(page, canvas, tier, mobile);
 };
