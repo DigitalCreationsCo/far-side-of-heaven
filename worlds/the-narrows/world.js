@@ -5,6 +5,8 @@ import * as THREE from 'three';
 
 const PREVIEW_TIME = 2.425;
 const PLOT_CENTER = [-10.862980489829088, 8.201019827821737], PLOT_YAW = -0.4098853037544965;
+// Lake surface at groundDatum: 0. Exported for neighbour impostor height alignment.
+export const LAKE_SURFACE_ATLAS_METERS = 0;
 
 // The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
 // opening camera, so walking begins in the same composition as the original film.

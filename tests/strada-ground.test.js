@@ -30,7 +30,7 @@ describe('Strada walking ground adaptation', () => {
 
 it('keeps the original walking closure but gives the forested landscape full material depth', () => {
   const plot = createBoundaryPlot(boundary, { unitsPerMeter: 1 });
-  expect(plot.shape.width).toBe(90);
+  expect(plot.shape.width).toBe(130);
   expect(plot.shape.depth).toBe(650);
   // With materialShape: 'unbounded', the plot uses null (unbounded material envelope)
   expect(plot.materialShape).toBeNull();

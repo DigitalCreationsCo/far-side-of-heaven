@@ -4,6 +4,7 @@
 // vegetation survey, lake shore, distant ridge, sky and water shaders are retained; cars,
 // races, cockpit, audio, HUD, traffic and the game-state simulation are intentionally absent.
 import * as THREE from 'three';
+import { LAKE_SURFACE_ATLAS_METERS } from '../the-narrows/world.js';
 
 const START_STATION = 500;
 const SEGMENT_FIRST_CHUNK = 4;
@@ -19,7 +20,7 @@ const LAKE_WATER_LEVEL_METERS = 0;
 export const boundary = {
   floor: 0,
   plot: { center: SPAWN, yaw: PLOT_YAW },
-  shape: { type: 'rect', center: [12, -735], width: 90, depth: 650, rotation: -0.161 },
+  shape: { type: 'rect', center: [12, -735], width: 130, depth: 650, rotation: -0.161 },
   // The traversable road is narrow; the authored landscape includes the hills,
   // canopy, lake and ridge far outside it. Real surfaces, not this rectangle,
   // define the visual portal closure.
@@ -507,8 +508,14 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   // forth. Critical quality keeps them visually coherent but refreshes them on a coarse time cadence.
   return {
     groundAt,
-    shadowGroundAt: (x, z) => { const y = groundAt(x, z); return y > LAKE_WATER_LEVEL_METERS ? y : null; },
+    shadowGroundAt: (x, z) => { const y = groundAt(x, z); return y > LAKE_WATER_LEVEL_METERS ? y : LAKE_WATER_LEVEL_METERS; },
     groundDatum,
+    // Render The Narrows impostor at lake water level for correct water surface alignment
+    // The Narrows exports LAKE_SURFACE_ATLAS_METERS = 0 (lake surface at floor level)
+    impostorEyeHeight: (worldId, ni, nj) => {
+      if (worldId !== 'the-narrows') return null;
+      return LAKE_SURFACE_ATLAS_METERS;
+    },
     // Use the final camera's actual depth buffer. Strada's sky is depthless;
     // the foliage shaders' cutouts, per-instance transforms and displaced
     // terrain are already evaluated by the colour pass, so nothing is guessed.
