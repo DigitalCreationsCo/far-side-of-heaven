@@ -1,15 +1,20 @@
 import { batchArchitecture } from './architecture.js';
 import { batchGardenShadows } from './shadow-batches.js';
 import { indexRepeatedVertices } from '../../src/index-instances.js';
+// Pond water surface level for cross-world impostor height alignment.
+// The pond Reflector is at y=0 with rim stone at y=-0.012.
+export const POND_SURFACE_ATLAS_METERS = 0;
+
 // The original single-file page in upstream/index.html runs unmodified inside the host;
 // see src/page-world.js for how it is wired to the shared renderer and camera.
 // Keep the opening position, but align movement with the axis-aligned courtyard instead of
-// inheriting the opening camera's angle. The outer wall trim sets the clip, including through
-// the gateway: the eave overhang and the decorative lawn are both outside the plot.
+// inheriting the opening camera's angle. The inner wall face defines the collision boundary,
+// stopping at the actual courtyard interior rather than the outer trim.
+// Inner wall face coordinates from upstream: [[-15.2, -27.2], [14.2, -27.2], [14.2, 31.2], [-15.2, 31.2]]
 export const boundary = {
   floor: 0,
   plot: { center: [1.8, 30.5], yaw: 0 },
-  shape: { type: 'rect', center: [-0.5, 2], width: 29.68, depth: 58.68, rotation: 0 },
+  shape: { type: 'rect', center: [-0.5, 2], width: 29.4, depth: 58.4, rotation: 0 },
   hardClip: true,
   // The 2.3 m gate opening about scene x=0.05, relative to the plot origin at x=1.8.
   openings: [{ side: 'south', span: [-2.9, -0.6] }],
@@ -146,6 +151,11 @@ export const create = async ({ loadPage, quality, breathe }) => {
     // Do not project a contact shadow onto the pond's reflective water.
     if (x > -7 && x < 6 && z > -22 && z < -12) return null;
     return groundAt(x, z);
+  };
+  // Allow neighboring worlds to render Seijaku at pond water level when appropriate.
+  page.impostorEyeHeight = (worldId, ni, nj, neighborGroundDatum) => {
+    // Return pond surface level for water surface alignment with neighboring worlds.
+    return POND_SURFACE_ATLAS_METERS;
   };
   return page;
 };

@@ -343,6 +343,7 @@ async function start() {
           texture = host.draw(world, pose, {
             time, dt, weight: cell.weight, qualityTier: quality.name, captureCoverage, isNeighbor: !isCurrent,
             renderScale, coverageScale, coverageRadiusMeters: quality.coverageRadiusMeters ?? 0,
+            i: cell.i, j: cell.j,
             playerShadow: isCurrent && Number.isFinite(floor) ? {
               x: cameraFrame.pose.x, z: cameraFrame.pose.z, floor: cameraFrame.datum + floor * cameraFrame.unitsPerMeter,
               clearance: Math.max(0, elevation - floor), unitsPerMeter: cameraFrame.unitsPerMeter,

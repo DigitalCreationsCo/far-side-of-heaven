@@ -332,16 +332,9 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const sky = makeSky(uniforms);
   scene.add(sky);
 
-  const chunkRoot = new THREE.Group();
-  chunkRoot.name = 'Strada procedural road corridor';
-  scene.add(chunkRoot);
-  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
-    const chunkStarted = performance.now();
-    const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
-    chunkRoot.add(chunk);
-    debug('road corridor chunk built', { index, ms: Math.round(performance.now() - chunkStarted) });
-    await breathe();
-  }
+  // Road chunks are built dynamically based on cell position in frame()
+  // Initial placeholder will be replaced on first frame render
+  let chunkRoot = null;
 
   const [basin, bridges, crinale] = await Promise.all([
     basinModule.loadBasin(uniforms),
@@ -499,6 +492,12 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     ms: Math.round(performance.now() - started),
   });
 
+  // For neighbor connections: shift road chunks based on cell position
+  // Each cell shifts the road by 8 chunks (640m = plot depth - buffer)
+  const ROAD_CHUNKS_PER_CELL = 8;
+  let currentChunkOffset = -1; // Initialize to -1 to force rebuild on first frame
+  let currentRoadChunks = null;
+
 
   let forcePasses = true;
   let lastStation = initialStation;
@@ -522,12 +521,43 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     // terrain are already evaluated by the colour pass, so nothing is guessed.
     coverageFromDepth: true,
     coverageExclude: [sky],
-    frame({ time, qualityTier }) {
+    frame({ time, qualityTier, i = 0, j = 0 }) {
       const liveTier = tierName(qualityTier ?? quality);
       const reflectionInterval = liveTier === 'critical' ? 2 : liveTier === 'low' ? 0.75 : liveTier === 'balanced' ? 0.25 : 0;
       const x = camera.position.x, z = camera.position.z;
       const d = stationAt(x, z);
       lastStation = d;
+
+      // Shift road chunks based on cell position for continuous neighbor connections
+      // The road extends along the plot's long axis (roughly the z-axis in plot frame)
+      // Each cell shift corresponds to moving along the road by ROAD_CHUNKS_PER_CELL chunks
+      const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
+      if (chunkOffset !== currentChunkOffset) {
+        // Rebuild road chunks with new offset
+        if (currentRoadChunks) {
+          scene.remove(currentRoadChunks);
+          currentRoadChunks.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+              else child.material.dispose();
+            }
+          });
+        }
+        const newChunkRoot = new THREE.Group();
+        newChunkRoot.name = 'Strada procedural road corridor';
+        const shiftedFirstChunk = SEGMENT_FIRST_CHUNK + chunkOffset;
+        const shiftedLastChunk = SEGMENT_LAST_CHUNK + chunkOffset;
+        for (let index = shiftedFirstChunk; index <= shiftedLastChunk; index++) {
+          const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
+          newChunkRoot.add(chunk);
+        }
+        scene.add(newChunkRoot);
+        currentRoadChunks = newChunkRoot;
+        currentChunkOffset = chunkOffset;
+        debug('road chunks shifted for cell', { i, j, chunkOffset, shiftedFirstChunk, shiftedLastChunk });
+      }
+
       rig.update(d, time);
       uniforms.eyePos.value.copy(camera.position);
       uniforms.playerPos.value.copy(camera.position);
@@ -569,6 +599,16 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       // collector cannot release their programs unless the adapter disposes them explicitly.
       shadowDepth.dispose();
       nature.depth.dispose();
+      if (currentRoadChunks) {
+        scene.remove(currentRoadChunks);
+        currentRoadChunks.traverse((child) => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        });
+      }
       disposeScene(scene);
       debug('disposed', { station: Math.round(lastStation) });
     },
