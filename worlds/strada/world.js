@@ -333,9 +333,16 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   const sky = makeSky(uniforms);
   scene.add(sky);
 
-  // Road chunks are built dynamically based on cell position in frame()
-  // Initial placeholder will be replaced on first frame render
-  let chunkRoot = null;
+  const chunkRoot = new THREE.Group();
+  chunkRoot.name = 'Strada procedural road corridor';
+  scene.add(chunkRoot);
+  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
+    const chunkStarted = performance.now();
+    const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
+    chunkRoot.add(chunk);
+    debug('road corridor chunk built', { index, ms: Math.round(performance.now() - chunkStarted) });
+    await breathe();
+  }
 
   const [basin, bridges, crinale] = await Promise.all([
     basinModule.loadBasin(uniforms),
@@ -506,21 +513,6 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   let currentChunkOffset = -1; // Initialize to -1 to force rebuild on first frame
   let currentLateralOffset = null;
   let currentVerticalOffset = null;
-  let currentRoadChunks = null;
-
-  // Build initial road chunks for the base cell (i=0, j=0)
-  const initialChunkRoot = new THREE.Group();
-  initialChunkRoot.name = 'Strada procedural road corridor';
-  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
-    const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
-    initialChunkRoot.add(chunk);
-  }
-  scene.add(initialChunkRoot);
-  currentRoadChunks = initialChunkRoot;
-  currentChunkOffset = 0;
-  currentLateralOffset = 0;
-  currentVerticalOffset = 0;
-  debug('initial road chunks built', { firstChunk: SEGMENT_FIRST_CHUNK, lastChunk: SEGMENT_LAST_CHUNK });
 
 
   let forcePasses = true;
@@ -570,30 +562,26 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
 
       if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset || verticalOffset !== currentVerticalOffset) {
         // Rebuild road chunks with new offset
-        if (currentRoadChunks) {
-          scene.remove(currentRoadChunks);
-          currentRoadChunks.traverse((child) => {
-            if (child.geometry) child.geometry.dispose();
-            if (child.material) {
-              if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-              else child.material.dispose();
-            }
-          });
+        // Remove old chunks
+        while (chunkRoot.children.length > 0) {
+          const child = chunkRoot.children[0];
+          chunkRoot.remove(child);
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
         }
-        const newChunkRoot = new THREE.Group();
-        newChunkRoot.name = 'Strada procedural road corridor';
         const shiftedFirstChunk = SEGMENT_FIRST_CHUNK + chunkOffset;
         const shiftedLastChunk = SEGMENT_LAST_CHUNK + chunkOffset;
         for (let index = shiftedFirstChunk; index <= shiftedLastChunk; index++) {
           const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
-          newChunkRoot.add(chunk);
+          chunkRoot.add(chunk);
         }
         // Apply lateral offset (horizontal chaining)
-        newChunkRoot.position.x = lateralOffset;
+        chunkRoot.position.x = lateralOffset;
         // Apply vertical offset (elevation matching)
-        newChunkRoot.position.y = verticalOffset;
-        scene.add(newChunkRoot);
-        currentRoadChunks = newChunkRoot;
+        chunkRoot.position.y = verticalOffset;
         currentChunkOffset = chunkOffset;
         currentLateralOffset = lateralOffset;
         currentVerticalOffset = verticalOffset;
@@ -664,6 +652,9 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
         root.position.x = 0;
         root.position.y = 0;
       }
+      // Reset chunk root position
+      chunkRoot.position.x = 0;
+      chunkRoot.position.y = 0;
       disposeScene(scene);
       debug('disposed', { station: Math.round(lastStation) });
     },
