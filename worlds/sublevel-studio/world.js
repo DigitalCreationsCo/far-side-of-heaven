@@ -7,8 +7,10 @@ import { optimizeLocalLights } from '../../src/local-lights.js';
 // asymmetrically placed within that room and becomes the authoritative plot frame.
 export const boundary = {
   floor: 0,
-  plot: { center: [2.4, 4.8], yaw: 0.22719146680088886 },
+  plot: { center: [2.4, 4.8], yaw: 0 },
   shape: { type: 'rect', center: [0, -2], width: 34, depth: 34, rotation: 0 },
+  hardClip: true,
+  impostorClip: true,
 };
 
 
@@ -152,7 +154,8 @@ export const create = async ({ loadPage, quality, canvas }) => {
   // Sublevel exposes its render target through __sblvl. Its private half-float MSAA target is
   // expensive because the host composites into yet another target; align its resolution with the
   // host backing store and drop multisampling whenever the active tier is not high.
-  page.groundDatum = 0;
+  page.groundDatum = 0.16;
   page.groundAt = (x, z) => Math.abs(x) <= 17 && Math.abs(z + 2) <= 17 ? 0 : null;
+  // page.coverageClip = true;
   return adaptPrivatePostprocessTarget(page, canvas, tier, mobile);
 };
