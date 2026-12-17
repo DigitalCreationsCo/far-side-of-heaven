@@ -313,7 +313,7 @@ async function start() {
       const cameraFrame = isCurrent ? currentFrame : cellCameraFrame(manifest, world, meters, heading);
       // Allow the current world to override impostor eye height for specific neighbors
       const impostorEyeHeight = !isCurrent && worldCurrent?.instance?.impostorEyeHeight
-        ? worldCurrent.instance.impostorEyeHeight(manifest.id, cell.i, cell.j)
+        ? worldCurrent.instance.impostorEyeHeight(manifest.id, cell.i, cell.j, manifest.groundDatum)
         : null;
       const y = heightInScene(cameraFrame, impostorEyeHeight ?? eyeElevation, 0);
       const pose = { ...cameraFrame.pose, y, pitch, fov: isCurrent ? fovDegrees : impostorFov(fovDegrees) };

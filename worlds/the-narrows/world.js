@@ -60,6 +60,8 @@ export async function create({ baseUrl, followCameras }) {
     // continue outside it. They are material occluders, not sky, so coverage must not clip them.
     // coverageDepthPass: true,
     coverageClip: false,
+    // Render Strada impostor at lake level (0 atlas meters) for water surface alignment
+    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => worldId === 'strada' ? LAKE_SURFACE_ATLAS_METERS : null,
     resize: (width, height) => show.resize(width, height),
     frame: ({ time }) => show.render((PREVIEW_TIME + time) % duration),
   };
