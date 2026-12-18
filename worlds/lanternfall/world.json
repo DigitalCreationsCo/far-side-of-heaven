@@ -1,6 +1,6 @@
 {
   "name": "Lanternfall",
-  "authors": [{ "name": "RezAIT00", "url": "https://github.com/RezAIT00" }],
+  "authors": [{ "name": "RezAIT00", "url": "https://x.com/RezAIT00" }],
   "source": { "repo": "https://github.com/RezAIT00/agent-demos", "url": "https://github.com/RezAIT00/agent-demos/tree/main/prompts/lanternfall",
     "commit": "d920da91ec9bc11a1298b6a548495f95fab6e8b0", "path": "prompts/lanternfall/generations/gpt-6.3-astra-codex-team/src",
     "license": "no license granted: permission from the author pending" },

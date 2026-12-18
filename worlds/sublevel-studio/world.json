@@ -1,6 +1,6 @@
 {
   "name": "Sublevel Studio",
-  "authors": [{ "name": "Meng To", "url": "https://github.com/MengTo" }],
+  "authors": [{ "name": "Meng To", "url": "https://x.com/MengTo" }],
   "source": { "repo": "https://github.com/MengTo/sublevel-studio", "commit": "355a1581d9812065d808ec32ea82f956e8da805b",
     "license": "no license granted: permission from the author pending" },
   "credits": ["Includes ports of ThreeUI and Canvas UI components, credited inline in the source."],

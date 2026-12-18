@@ -20,7 +20,7 @@ Add `"<your-world>"` to `worlds/registry.json`.
 ```json
 {
   "name": "Coral Atoll",
-  "authors": [{ "name": "Your Name", "url": "https://github.com/you" }],
+  "authors": [{ "name": "Your Name", "url": "https://x.com/you" }],
   "source": { "repo": "https://github.com/you/atoll", "commit": "<sha>", "license": "MIT" },
   "biome": ["island", "water"],
   "unitsPerMeter": 1,

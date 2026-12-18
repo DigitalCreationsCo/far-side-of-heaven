@@ -1,6 +1,6 @@
 {
   "name": "The Narrows",
-  "authors": [{ "name": "ramijayd", "url": "https://github.com/ramijayd" }],
+  "authors": [{ "name": "ramijayd", "url": "https://x.com/ramijayd" }],
   "source": { "repo": "https://github.com/ramijayd/the-narrows", "commit": "9561e96767c75d6fe3712fe2013117ad9ac33c61",
     "license": "no license granted: permission from the author pending" },
   "credits": ["Created with Codex. Sky panorama generated with ImageGen.", "Audio credits: see upstream/credits.txt (CC BY 3.0 / 4.0, CC0)."],

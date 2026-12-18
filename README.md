@@ -33,15 +33,15 @@ URL options:
 
 | World | Built by | Source | License |
 |---|---|---|---|
-| Canopy Passage | [shubhu121](https://github.com/shubhu121) | [canopy-passage](https://github.com/shubhu121/canopy-passage) | MIT |
-| Vespera, the Floating City | [Zach Miller (millZach)](https://github.com/millZach) | [agent-demos/vespera-floating-city](https://github.com/millZach/agent-demos/tree/main/prompts/vespera-floating-city) | MIT |
-| Frozen Battle | [Zach Miller (millZach)](https://github.com/millZach) | [frozen-battle](https://github.com/millZach/frozen-battle) | MIT |
-| FreeBlock: Mercer Street | [ZeshenTian](https://github.com/ZeshenTian) | [freeblock](https://github.com/ZeshenTian/freeblock) | MIT |
-| Strada: Lago di Sera | [Leonxlnx](https://github.com/Leonxlnx) | [Strada](https://github.com/Leonxlnx/Strada) | MIT |
-| The Narrows | [ramijayd](https://github.com/ramijayd) | [the-narrows](https://github.com/ramijayd/the-narrows) | none granted, permission pending |
-| Lanternfall | [RezAIT00](https://github.com/RezAIT00) | [agent-demos/lanternfall](https://github.com/RezAIT00/agent-demos/tree/main/prompts/lanternfall) | none granted, permission pending |
-| Seijaku | [Meng To](https://github.com/MengTo) | [seijaku](https://github.com/MengTo/seijaku) | none granted, permission pending |
-| Sublevel Studio | [Meng To](https://github.com/MengTo) | [sublevel-studio](https://github.com/MengTo/sublevel-studio) | none granted, permission pending |
+| Canopy Passage | [shubhu121](https://x.com/positronx_) | [canopy-passage](https://github.com/shubhu121/canopy-passage) | MIT |
+| Vespera, the Floating City | [Zach Miller (millZach)](https://x.com/ZryMiller) | [agent-demos/vespera-floating-city](https://github.com/millZach/agent-demos/tree/main/prompts/vespera-floating-city) | MIT |
+| Frozen Battle | [Zach Miller (millZach)](https://x.com/ZryMiller) | [frozen-battle](https://github.com/millZach/frozen-battle) | MIT |
+| FreeBlock: Mercer Street | [ZeshenTian](https://x.com/zeshen_tian) | [freeblock](https://github.com/ZeshenTian/freeblock) | MIT |
+| Strada: Lago di Sera | [Leonxlnx](https://x.com/lexnlin) | [Strada](https://github.com/Leonxlnx/Strada) | MIT |
+| The Narrows | [ramijayd](https://x.com/ramijayd) | [the-narrows](https://github.com/ramijayd/the-narrows) | none granted, permission pending |
+| Lanternfall | [RezAIT00](https://x.com/RezAIT00) | [agent-demos/lanternfall](https://github.com/RezAIT00/agent-demos/tree/main/prompts/lanternfall) | none granted, permission pending |
+| Seijaku | [Meng To](https://x.com/MengTo) | [seijaku](https://github.com/MengTo/seijaku) | none granted, permission pending |
+| Sublevel Studio | [Meng To](https://x.com/MengTo) | [sublevel-studio](https://github.com/MengTo/sublevel-studio) | none granted, permission pending |
 
 Relevant original code and assets are in `worlds/<world>/upstream/`, pinned to the commit in its
 `world.json`; lossy/resized or losslessly repacked packaging derivatives live in adapter-owned
