@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { authorsLine, createHud, createVersionNote } from '../src/hud.js';
+import { authorsLine, createHud } from '../src/hud.js';
 
 const manifests = [
   {
@@ -242,47 +242,42 @@ it('dissolves the outgoing title and reveals the latest name', async () => {
   expect(credits.animate.mock.calls[1][1]).toMatchObject({ duration: 500 });
 });
 
-describe('version note', () => {
+describe('keys banner disclaimer', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    const dom = new JSDOM('<!doctype html><html><body></body></html>');
+    const dom = new JSDOM('<!doctype html><html><body><div id="hud"></div></body></html>');
     globalThis.document = dom.window.document;
+    globalThis.CSS = { escape: text => text };
   });
 
-  it('mounts hidden on the body with the build copy', () => {
-    createVersionNote('0.1.0');
-    const elementNote = document.getElementById('version-note');
-    expect(elementNote.hidden).toBe(true);
-    expect(elementNote.parentElement).toBe(document.body);
-    expect(elementNote.textContent).toBe('Version 0.1.0. Bugs and unfinished edges are expected.');
+  it('fades the keys info, swaps in the disclaimer, holds, then fades the banner', () => {
+    const root = document.getElementById('hud');
+    createHud(root, manifests, {}, { version: '0.1.0' });
+    const elementHelp = root.querySelector('.hud-help');
+    const keysText = elementHelp.textContent;
+
+    vi.advanceTimersByTime(12000);
+    expect(elementHelp.classList.contains('hud-help-faded')).toBe(true);
+    expect(elementHelp.textContent).toBe(keysText);
+
+    vi.advanceTimersByTime(500);
+    expect(elementHelp.textContent).toBe('Version 0.1.0. Bugs and unfinished edges are expected.');
+    expect(elementHelp.classList.contains('hud-help-faded')).toBe(false);
+
+    vi.advanceTimersByTime(3500);
+    expect(elementHelp.classList.contains('hud-help-faded')).toBe(true);
   });
 
-  it('holds quietly, fades, then hides on its own clock', () => {
-    const note = createVersionNote('0.1.0', { holdMs: 100, fadeMs: 50 });
-    const elementNote = document.getElementById('version-note');
-    note.show();
-    expect(elementNote.hidden).toBe(false);
-    expect(elementNote.classList.contains('fading')).toBe(false);
-    vi.advanceTimersByTime(100);
-    expect(elementNote.classList.contains('fading')).toBe(true);
-    expect(elementNote.hidden).toBe(false);
-    vi.advanceTimersByTime(50);
-    expect(elementNote.hidden).toBe(true);
-  });
+  it('keeps the original fade-only behaviour without a version', () => {
+    const root = document.getElementById('hud');
+    createHud(root, manifests);
+    const elementHelp = root.querySelector('.hud-help');
+    const keysText = elementHelp.textContent;
 
-  it('restarts the lifecycle when shown again and dismiss hides at once', () => {
-    const note = createVersionNote('0.1.0', { holdMs: 100, fadeMs: 50 });
-    const elementNote = document.getElementById('version-note');
-    note.show();
-    vi.advanceTimersByTime(80);
-    note.show();
-    vi.advanceTimersByTime(80);
-    expect(elementNote.hidden).toBe(false);
-    expect(elementNote.classList.contains('fading')).toBe(false);
-    note.dismiss();
-    expect(elementNote.hidden).toBe(true);
-    expect(elementNote.classList.contains('fading')).toBe(false);
-    vi.advanceTimersByTime(1000);
-    expect(elementNote.hidden).toBe(true);
+    vi.advanceTimersByTime(12000);
+    expect(elementHelp.classList.contains('hud-help-faded')).toBe(true);
+    vi.advanceTimersByTime(10000);
+    expect(elementHelp.textContent).toBe(keysText);
+    expect(elementHelp.classList.contains('hud-help-faded')).toBe(true);
   });
 });

@@ -25,7 +25,12 @@ function onScreenCreditMarkup(manifest) {
   return `<strong>${escapeHtml(manifest.name)}</strong><span>${authorsMarkup(manifest)}</span>`;
 }
 
-export function createHud(root, manifests, actions = {}) {
+const HELP_HIDE_MS = 12000;
+// Matches the .5s opacity transition on .hud-help so the swap lands while invisible.
+const HELP_FADE_MS = 500;
+const DISCLAIMER_HOLD_MS = 3500;
+
+export function createHud(root, manifests, actions = {}, { version } = {}) {
   root.innerHTML = `
     <div class="hud-credits" aria-live="polite"></div>
     <nav id="game-menu" aria-label="Game" inert><div><div class="menu-items">
@@ -164,7 +169,18 @@ export function createHud(root, manifests, actions = {}) {
     else if (keysPanel.hidden && elementPanel.hidden && event.code === 'KeyP') run('performance');
     else if (event.code === 'KeyL') toggleTheme();
   });
-  setTimeout(() => elementHelp.classList.add('hud-help-faded'), 12000);
+  // The keys banner fades, then borrows the same slot for the build disclaimer:
+  // swap the text while invisible, hold it, and fade the banner for good.
+  const disclaimerText = version ? `Version ${version}. Bugs and unfinished edges are expected.` : null;
+  setTimeout(() => {
+    elementHelp.classList.add('hud-help-faded');
+    if (!disclaimerText) return;
+    setTimeout(() => {
+      elementHelp.textContent = disclaimerText;
+      elementHelp.classList.remove('hud-help-faded');
+      setTimeout(() => elementHelp.classList.add('hud-help-faded'), DISCLAIMER_HOLD_MS);
+    }, HELP_FADE_MS);
+  }, HELP_HIDE_MS);
 
   // Coalesce rapid crossings while the outgoing title dissolves.
   let current, pending, fading = false, creditsFadeTimer, titleAnimation;
@@ -223,48 +239,6 @@ export function createHud(root, manifests, actions = {}) {
   }
 
   return { showCredits, showStatus, togglePanel, releaseMouse };
-}
-
-// --- Version note ---------------------------------------------------------------------------
-
-/**
- * Quiet one-line build notice pinned to the bottom edge. It is created hidden and only
- * `show()` starts the hold-then-fade lifecycle, so callers decide when the scene has opened.
- * Lives on document.body (outside the HUD root, whose innerHTML createHud owns).
- */
-export function createVersionNote(version, { holdMs = 3500, fadeMs = 600 } = {}) {
-  const elementNote = document.createElement('p');
-  elementNote.id = 'version-note';
-  elementNote.hidden = true;
-  const elementText = document.createElement('span');
-  elementText.textContent = `Version ${version}. Bugs and unfinished edges are expected.`;
-  elementNote.append(elementText);
-  document.body.append(elementNote);
-
-  let timers = [];
-  const clearTimers = () => {
-    for (const timer of timers) clearTimeout(timer);
-    timers = [];
-  };
-
-  return {
-    show() {
-      clearTimers();
-      elementNote.classList.remove('fading');
-      elementNote.hidden = false;
-      timers = [
-        setTimeout(() => {
-          elementNote.classList.add('fading');
-          timers = [setTimeout(() => { elementNote.hidden = true; }, fadeMs)];
-        }, holdMs),
-      ];
-    },
-    dismiss() {
-      clearTimers();
-      elementNote.hidden = true;
-      elementNote.classList.remove('fading');
-    },
-  };
 }
 
 // --- Minimap & fast travel ---------------------------------------------------------------
