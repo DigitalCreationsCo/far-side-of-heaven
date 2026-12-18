@@ -225,6 +225,48 @@ export function createHud(root, manifests, actions = {}) {
   return { showCredits, showStatus, togglePanel, releaseMouse };
 }
 
+// --- Version note ---------------------------------------------------------------------------
+
+/**
+ * Quiet one-line build notice pinned to the bottom edge. It is created hidden and only
+ * `show()` starts the hold-then-fade lifecycle, so callers decide when the scene has opened.
+ * Lives on document.body (outside the HUD root, whose innerHTML createHud owns).
+ */
+export function createVersionNote(version, { holdMs = 3500, fadeMs = 600 } = {}) {
+  const elementNote = document.createElement('p');
+  elementNote.id = 'version-note';
+  elementNote.hidden = true;
+  const elementText = document.createElement('span');
+  elementText.textContent = `Version ${version}. Bugs and unfinished edges are expected.`;
+  elementNote.append(elementText);
+  document.body.append(elementNote);
+
+  let timers = [];
+  const clearTimers = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers = [];
+  };
+
+  return {
+    show() {
+      clearTimers();
+      elementNote.classList.remove('fading');
+      elementNote.hidden = false;
+      timers = [
+        setTimeout(() => {
+          elementNote.classList.add('fading');
+          timers = [setTimeout(() => { elementNote.hidden = true; }, fadeMs)];
+        }, holdMs),
+      ];
+    },
+    dismiss() {
+      clearTimers();
+      elementNote.hidden = true;
+      elementNote.classList.remove('fading');
+    },
+  };
+}
+
 // --- Minimap & fast travel ---------------------------------------------------------------
 
 const MINIMAP_SIZE = 464;

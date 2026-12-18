@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { authorsLine, createHud } from '../src/hud.js';
+import { authorsLine, createHud, createVersionNote } from '../src/hud.js';
 
 const manifests = [
   {
@@ -240,4 +240,49 @@ it('dissolves the outgoing title and reveals the latest name', async () => {
   expect(credits.querySelector('strong').textContent).toBe('Next');
   expect(credits.animate.mock.calls[1][0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
   expect(credits.animate.mock.calls[1][1]).toMatchObject({ duration: 500 });
+});
+
+describe('version note', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const dom = new JSDOM('<!doctype html><html><body></body></html>');
+    globalThis.document = dom.window.document;
+  });
+
+  it('mounts hidden on the body with the build copy', () => {
+    createVersionNote('0.1.0');
+    const elementNote = document.getElementById('version-note');
+    expect(elementNote.hidden).toBe(true);
+    expect(elementNote.parentElement).toBe(document.body);
+    expect(elementNote.textContent).toBe('Version 0.1.0. Bugs and unfinished edges are expected.');
+  });
+
+  it('holds quietly, fades, then hides on its own clock', () => {
+    const note = createVersionNote('0.1.0', { holdMs: 100, fadeMs: 50 });
+    const elementNote = document.getElementById('version-note');
+    note.show();
+    expect(elementNote.hidden).toBe(false);
+    expect(elementNote.classList.contains('fading')).toBe(false);
+    vi.advanceTimersByTime(100);
+    expect(elementNote.classList.contains('fading')).toBe(true);
+    expect(elementNote.hidden).toBe(false);
+    vi.advanceTimersByTime(50);
+    expect(elementNote.hidden).toBe(true);
+  });
+
+  it('restarts the lifecycle when shown again and dismiss hides at once', () => {
+    const note = createVersionNote('0.1.0', { holdMs: 100, fadeMs: 50 });
+    const elementNote = document.getElementById('version-note');
+    note.show();
+    vi.advanceTimersByTime(80);
+    note.show();
+    vi.advanceTimersByTime(80);
+    expect(elementNote.hidden).toBe(false);
+    expect(elementNote.classList.contains('fading')).toBe(false);
+    note.dismiss();
+    expect(elementNote.hidden).toBe(true);
+    expect(elementNote.classList.contains('fading')).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(elementNote.hidden).toBe(true);
+  });
 });

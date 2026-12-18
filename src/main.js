@@ -7,7 +7,8 @@ import { createWorldHost, fetchBoundaryMetadata, fetchManifests } from './worlds
 import { createCompositor } from './compositor.js';
 import { createAssetPrefetchPlan, createStreamingPlan } from './streaming.js';
 import { createPlayer, readPlayerState, writePlayerState } from './player.js';
-import { createHud, createMinimap, createTravelOverlay } from './hud.js';
+import { createHud, createMinimap, createTravelOverlay, createVersionNote } from './hud.js';
+import packageJson from '../package.json';
 import { metersFromNormalised, seamIsOpen, usesFullEdge } from './boundaries.js';
 import { createVisitedStore } from './visited.js';
 import { createTravel } from './travel.js';
@@ -82,6 +83,7 @@ async function start() {
   });
   const minimap = createMinimap(elementHud, { onTravel: beginTravel });
   const travelOverlay = createTravelOverlay(elementHud);
+  const versionNote = createVersionNote(packageJson.version);
   const compositor = createCompositor(renderer);
   let host;
   const qualityQuery = query.get('quality');
@@ -253,6 +255,9 @@ async function start() {
     const fade = overlay.getAnimations().find(animation => animation.animationName === 'clear-fog');
     if (fade) fade.finished.then(() => overlay.remove(), () => overlay.remove());
     else overlay.remove();
+    // The scene is open: the build notice takes over the bottom edge on its own
+    // clock instead of fading out with the splash.
+    versionNote.show();
   }
 
   let lastMapAt = -Infinity;
