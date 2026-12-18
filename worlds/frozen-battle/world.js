@@ -83,18 +83,20 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   for (const light of world.scene.children) {
     if (light.isPointLight && light.intensity === 0) light.visible = false;
   }
-  // Run the expensive planet/ring shader only at samples left open by opaque hulls.
-  // The sky has no depth writes and still precedes all transparent glows.
+  // Keep the upstream sky pass: drawn first with no depth test or writes so every hull
+  // overdraws it. A late EqualDepth pass at clip.w flickers where far-field depth rounds
+  // to the cleared value (near 0.5 / far 30000 leaves almost no precision at distance).
   const skyMesh = world.sky.mesh;
-  skyMesh.renderOrder = 1000;
-  skyMesh.material.depthTest = true;
-  skyMesh.material.depthFunc = THREE.EqualDepth;
+  skyMesh.renderOrder = -1000;
+  skyMesh.frustumCulled = false;
+  skyMesh.material.depthTest = false;
+  skyMesh.material.depthWrite = false;
+  skyMesh.material.depthFunc = THREE.LessEqualDepth;
   skyMesh.material.vertexShader = `
     varying vec3 vD;
     void main() {
       vD = position;
-      vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
-      gl_Position = clip.xyww;
+      gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
     }`;
   skyMesh.material.needsUpdate = true;
   specializeFire(world.fire.booms);
