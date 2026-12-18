@@ -624,8 +624,6 @@ export function createWorkbenchRunner({
     const currentCell = { i: position.i, j: position.j };
     const renderSlots = selectRenderLayers(blend.slots, currentCell, {
       maxLayers: config.performance.maxRenderLayers,
-      heading,
-      alignmentThreshold: config.performance.layerAlignmentThreshold,
     });
 
     const quality = activeQuality();

@@ -37,28 +37,29 @@ describe('render layer selection', () => {
     expect(selectRenderLayers(slots, { i: 0, j: 0 })[1].id).toBe('diagonal');
   });
 
-  it('discovers a faint neighbour ahead even while a stronger layer remains in range behind', () => {
+  it('keeps the closest active seam on camera turns even when the farther neighbour has higher opacity', () => {
     const current = { i: 0, j: 0, weight: 1 };
-    const north = { i: 0, j: -1, weight: 0.001 };
-    const south = { i: 0, j: 1, weight: 0.9 };
+    const north = { i: 0, j: -1, active: true, weight: 0.001, distance: 2 };
+    const south = { i: 0, j: 1, active: true, weight: 0.9, distance: 10 };
     const slots = [current, north, south];
-    expect(selectRenderLayers(slots, current, { heading: 0 })).toEqual([current, north]);
-    expect(selectRenderLayers(slots, current, { heading: Math.PI })).toEqual([current, south]);
-    expect(selectRenderLayers([current, south], current, { heading: 0 })).toEqual([current, south]);
+    for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      expect(selectRenderLayers(slots, current, { heading })).toEqual([current, north]);
+    }
   });
 
-  it('selects the aligned edge neighbour at the beginning of its zero-opacity reveal', () => {
+  it('selects the closest edge neighbour at the beginning of its zero-opacity reveal', () => {
     const current = { i: 0, j: 0, weight: 1 };
     const north = { i: 0, j: -1, active: true, weight: 0, distance: 30 };
     const diagonal = { i: 1, j: -1, active: true, weight: 1, distance: 32 };
-    expect(selectRenderLayers([current, diagonal, north], current, { heading: 0 })).toEqual([current, north]);
+    expect(selectRenderLayers([current, diagonal, north], current)).toEqual([current, north]);
   });
 
-  it('holds a sky-only seam contributor even when the player looks toward another neighbour', () => {
+  it('holds a sky-only seam contributor until its crossing transition ends', () => {
     const current = { i: 0, j: 0, weight: 1 };
-    const north = { i: 0, j: -1, weight: 1 };
+    const north = { i: 0, j: -1, weight: 1, active: true, distance: 2 };
     const sky = { i: 0, j: 1, weight: 0, skyWeight: 0.3 };
-    expect(selectRenderLayers([current, north, sky], current, { heading: 0 })).toEqual([current, sky]);
+    expect(selectRenderLayers([current, north, sky], current)).toEqual([current, sky]);
+    expect(selectRenderLayers([current, north, { ...sky, skyWeight: 0 }], current)).toEqual([current, north]);
   });
 });
 
@@ -92,10 +93,10 @@ describe('quality tiers and representation modes', () => {
     for (let frame = 0; frame < 30; frame++) controller.observe(30, frame * 20);
     expect(controller.tierIndex()).toBe(1);
     const changedAt = 29 * 20;
-    // A 5ms/25ms alternation averages 15ms. Even though individual expensive frames exceed the
+    // A 5ms/23ms alternation averages 14ms. Even though individual expensive frames exceed the
     // good-frame threshold, the sustained average is fast enough to justify careful recovery.
     for (let frame = 0; frame < 220; frame++) {
-      controller.observe(frame % 2 ? 25 : 5, changedAt + 100 + frame * 40);
+      controller.observe(frame % 2 ? 23 : 5, changedAt + 100 + frame * 40);
     }
     expect(controller.tierIndex()).toBe(0);
 
@@ -152,4 +153,19 @@ describe('render-target memory estimates', () => {
     expect(estimateRenderTargetBytes(100, 50, { depth: true, samples: 4 })).toBe(180_000);
     expect(estimateRenderTargetBytes(100, 50, { depth: true, samples: 0, type: 1016 })).toBe(60_000);
   });
+});
+
+it.each(QUALITY_TIERS)('keeps full-size film impostors on the colour and depth grid at $name', quality => {
+  const options = { isCurrent: false, sameWorldAsCurrent: false, quality, fullSizeImpostor: true };
+  expect(renderScaleForCell(options)).toBe(1);
+  expect(coverageScaleForCell(options)).toBe(1);
+});
+
+it('targets 60 Hz without reallocating for one stall and responds to recurring missed frames', () => {
+  const c = createQualityController();
+  expect(c.frameBudgetMs()).toBeCloseTo(16.66667);
+  for (let i = 0; i < 30; i++) c.observe(i === 10 ? 600 : 1000 / 60, i * 17);
+  expect(c.quality().name).toBe('high');
+  for (let i = 30; i < 40; i++) c.observe(1000 / 30, i * 17);
+  expect(c.quality().name).toBe('balanced');
 });

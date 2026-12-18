@@ -125,7 +125,6 @@ const NUMBER_RULES = [
   ['performance.targetFps', { min: 5, max: 240 }],
   ['performance.maxRenderLayers', { min: 1, max: 4, integer: true }],
   ['performance.impostorOverscan', { min: 1, max: 3 }],
-  ['performance.layerAlignmentThreshold', { min: -1, max: 1 }],
   ['performance.viewBoundsHeadingRad', { min: 0, max: Math.PI }],
   ['performance.viewBoundsPitchRad', { min: 0, max: Math.PI }],
   ['performance.viewBoundsDistanceMeters', { min: 0, max: 1000 }],

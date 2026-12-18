@@ -96,6 +96,26 @@ describe('credits HUD', () => {
     expect(root.querySelector('.hud-panel').hidden).toBe(true);
   });
 
+  it('opens keys from the menu, interface and K, and closes with Escape', () => {
+    const suspend = vi.fn();
+    const { dom, root } = harness({ suspend });
+    const key = code => dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code }));
+    const panel = root.querySelector('#keys-panel');
+    key('KeyK');
+    expect(panel.hidden).toBe(false);
+    expect(suspend).toHaveBeenLastCalledWith(true);
+    key('Escape');
+    expect(panel.hidden).toBe(true);
+    expect(suspend).toHaveBeenLastCalledWith(false);
+    key('Escape');
+    root.querySelector('[data-action="keys"]').click();
+    expect(panel.hidden).toBe(false);
+    expect(root.querySelector('nav').hasAttribute('inert')).toBe(true);
+    key('KeyO');
+    expect(panel.hidden).toBe(true);
+    expect(root.querySelector('#hud-panel').hidden).toBe(false);
+  });
+
   it('reports world status on the matching panel entry', () => {
     const { root, hud } = harness();
     hud.showStatus({ id: 'vespera', status: 'failed', error: new Error('boom') });
@@ -204,7 +224,7 @@ it('switches and saves the theme without closing the menu', () => {
   expect(dom.window.localStorage.getItem('fsoh-theme')).toBe('dark');
 });
 
-it('unmounts only after shrinking to zero and expands the latest name', async () => {
+it('dissolves the outgoing title and reveals the latest name', async () => {
   const { hud, root } = harness();
   const credits = root.querySelector('.hud-credits');
   hud.showCredits(manifests[0]);
@@ -212,13 +232,12 @@ it('unmounts only after shrinking to zero and expands the latest name', async ()
   credits.animate = vi.fn(() => ({ finished: promise }));
   hud.showCredits(manifests[1]);
   hud.showCredits({ ...manifests[1], name: 'Next' });
-  expect(credits.animate.mock.calls[0][0][1]).toMatchObject({ width: '0px', opacity: 1 });
-  expect(credits.animate.mock.calls[0][0][2].opacity).toBe(0);
+  expect(credits.animate.mock.calls[0][0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
   expect(credits.textContent).toContain('Frozen Battle');
   resolve();
   await promise;
   expect(credits.children).toHaveLength(1);
   expect(credits.querySelector('strong').textContent).toBe('Next');
-  expect(credits.animate.mock.calls[1][0][0]).toMatchObject({ width: '0px', opacity: 0 });
-  expect(credits.animate.mock.calls[1][1]).toMatchObject({ delay: 750, fill: 'backwards', duration: 800 });
+  expect(credits.animate.mock.calls[1][0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+  expect(credits.animate.mock.calls[1][1]).toMatchObject({ duration: 500 });
 });

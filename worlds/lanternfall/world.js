@@ -1,3 +1,4 @@
+import { cullFormations } from './formations.js';
 import { indexRepeatedVertices } from '../../src/index-instances.js';
 // Lanternfall by RezAIT00. upstream/src is the original source, unmodified. This file replaces
 // upstream/src/main.js: same assembly, but with the host's renderer, and the battle held at the
@@ -14,8 +15,6 @@ export const boundary = {
   floor: 1,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: PLOT_CENTER, radius: PLOT_RADIUS },
-  // The walkable cell is not a material closure: entire ships and celestial bodies
-  // have authored depth outside this human-scale circle.
   materialShape: 'unbounded',
 };
 
@@ -210,6 +209,7 @@ export async function create({ renderer, camera: hostCamera, followCameras, brea
   await film.render(HELD_TIME);
 
   indexRepeatedVertices(scenes.near);
+  cullFormations(scenes.near);
   const qualityTier = typeof hostQuality === 'string' ? hostQuality : hostQuality?.name ?? 'high';
   const economy = matchMedia('(pointer: coarse)').matches || ['low', 'critical'].includes(qualityTier);
   const lodEntries = economy
@@ -231,6 +231,11 @@ export async function create({ renderer, camera: hostCamera, followCameras, brea
 
   const sizeBuffer = new THREE.Vector2();
   return {
+    ground: 0,
+    // The film already shades a full-size sensor. Preserve the hulls and their
+    // matching depth samples through the final grade and the compositor.
+    fullSizeImpostor: true,
+    colorOnlyOutput: true,
     coverageDepthPass: scenes.near,
     coverageBackdrops: [{
       scene: celestial.scene,
@@ -242,6 +247,7 @@ export async function create({ renderer, camera: hostCamera, followCameras, brea
       },
     }],
     coverageExclude,
+    dispose: film.dispose,
     frame: ({ time, camera }) => {
       if (lodEntries.length) {
         updateInstancedLod(lodEntries, camera, renderer.getDrawingBufferSize(sizeBuffer).y);

@@ -1,0 +1,13 @@
+{
+  "name": "Kōenji Station",
+  "authors": [{ "name": "norio", "url": "https://github.com/norio" }],
+  "source": {
+    "repo": "https://github.com/norio/tokyo-platform",
+    "commit": "66be30773d9e396975f0b93f82faf935b3d9e141",
+    "license": "MIT"
+  },
+  "credits": ["Poly Haven skies and surfaces (CC0), poster photography by Shellparakeet and Douglas Perkins (CC0). See upstream/CREDITS.md."],
+  "biome": ["city", "japan", "transit", "railway"],
+  "unitsPerMeter": 1,
+  "halfSize": 53.34
+}

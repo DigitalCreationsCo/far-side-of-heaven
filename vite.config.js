@@ -48,7 +48,7 @@ export default defineConfig({
       preserveEntrySignatures: 'strict',
       input: {
         index: join(rootDir, 'index.html'),
-        ...Object.fromEntries(['three-shared', 'celestial-coverage', 'index-instances', 'instance-clusters', 'local-lights']
+        ...Object.fromEntries(['vespera-physics', 'freeblock-walking', 'three-shared', 'celestial-coverage', 'index-instances', 'instance-clusters', 'local-lights']
           .map(name => ['src/' + name, join(rootDir, 'src', name + '.js')])),
       },
       output: { entryFileNames: chunk => chunk.name.startsWith('src/') ? '[name].js' : 'assets/[name]-[hash].js' },

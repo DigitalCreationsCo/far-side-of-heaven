@@ -7,7 +7,6 @@ export const TARGET_FPS = CONFIG.performance.targetFps;
 export const FRAME_BUDGET_MS = 1000 / TARGET_FPS;
 export const MAX_RENDER_LAYERS = CONFIG.performance.maxRenderLayers;
 export const IMPOSTOR_OVERSCAN = CONFIG.performance.impostorOverscan;
-export const LAYER_ALIGNMENT_THRESHOLD = CONFIG.performance.layerAlignmentThreshold;
 export const QUALITY_TIER_NAMES = Object.freeze(['high', 'balanced', 'low', 'critical']);
 export const QUALITY_CONTROLLER_DEFAULTS = Object.freeze({
   downgradeCooldownMs: CONFIG.performance.downgradeCooldownMs,
@@ -76,26 +75,36 @@ export function createQualityController({
   const tierInitial = initialTier ?? (mobile ? 1 : 0);
   let tierIndex = Math.max(0, Math.min(tiers.length - 1, tierInitial));
   let lastChangeAt = -Infinity;
-  const frameSamples = [];
+  const frameSamples = new Float64Array(sampleWindow);
+  let cursor = 0, count = 0, sum = 0;
+  let lateSamples = 0;
+  const budget = budgetMs();
+  const late = ms => ms > budget * downgradeThreshold ? 1 : 0;
 
   function changed(now) {
-    frameSamples.length = 0;
+    frameSamples.fill(0);
+    cursor = count = sum = lateSamples = 0;
     lastChangeAt = now;
     onChange?.(tiers[tierIndex], tierIndex);
   }
 
   function observe(frameMs, now) {
     if (locked || !Number.isFinite(frameMs) || frameMs <= 0) return tiers[tierIndex];
-    frameSamples.push(frameMs);
-    if (frameSamples.length > sampleWindow) frameSamples.splice(0, frameSamples.length - sampleWindow);
-    if (frameSamples.length < minSamples) return tiers[tierIndex];
-    const averageMs = frameSamples.reduce((sum, sample) => sum + sample, 0) / frameSamples.length;
-    const budget = budgetMs();
+    // A suspended tab or one shader compile is not evidence of sustained
+    // overload. The HUD and benchmark still record the uncapped interval.
+    const sample = Math.min(frameMs, 2 * budget);
+    sum += sample - frameSamples[cursor];
+    lateSamples += late(sample) - late(frameSamples[cursor]);
+    frameSamples[cursor] = sample;
+    cursor = (cursor + 1) % sampleWindow;
+    count = Math.min(count + 1, sampleWindow);
+    if (count < minSamples) return tiers[tierIndex];
+    const averageMs = sum / count;
 
     // Judge the sustained frame-rate average rather than consecutive-frame streaks. Temporal
     // rendering deliberately alternates cheap and expensive frames, so a consecutive-good-frames
     // rule can never recover even when the average comfortably beats the target.
-    if (averageMs > budget * downgradeThreshold && tierIndex < tiers.length - 1 && now - lastChangeAt >= downgradeCooldownMs) {
+    if (averageMs > budget * downgradeThreshold && lateSamples >= Math.min(2, sampleWindow) && tierIndex < tiers.length - 1 && now - lastChangeAt >= downgradeCooldownMs) {
       tierIndex++;
       changed(now);
     } else if (averageMs < budget * upgradeThreshold && tierIndex > 0 && now - lastChangeAt >= upgradeCooldownMs) {
@@ -131,39 +140,29 @@ function cellKey(cell) {
  * Picks at most `maxLayers` cells to rasterize. The current cell is mandatory. Repeated uses of
  * the same world in several atlas cells still represent different cell poses, so they cannot be
  * collapsed without punching holes in the transition; the host shares their memory but must be
- * allowed to rasterize both ordinals when one is selected. Cardinal neighbours beat diagonals at
- * equal weight because they are the portals the player can actually cross next.
+ * allowed to rasterize both ordinals when one is selected. The portal supplies distances from
+ * the player's position to the seams, independent of the dimensions of the destination plots.
  */
 export function selectRenderLayers(slots, currentCell, {
   maxLayers = CONFIG.performance.maxRenderLayers,
-  heading,
-  alignmentThreshold = CONFIG.performance.layerAlignmentThreshold,
 } = {}) {
   const entries = slots.map((slot, index) => ({ slot, index }))
     .filter(({ slot }) => slot && (slot.active || slot.weight > 0 || slot.skyWeight > 0));
   const keyCurrent = cellKey(currentCell);
   const current = entries.find(entry => cellKey(entry.slot) === keyCurrent);
-  const viewX = -Math.sin(heading ?? 0), viewZ = -Math.cos(heading ?? 0);
-  const alignment = slot => {
-    const di = slot.i - currentCell.i, dj = slot.j - currentCell.j;
-    return heading !== undefined ? (di * viewX + dj * viewZ) / Math.hypot(di, dj) : 0;
-  };
   const candidates = entries
     .filter(entry => cellKey(entry.slot) !== keyCurrent)
     .sort((a, b) => {
-      // Keep the sky pair together while crossing, regardless of camera heading.
+      // Keep the sky pair together during the positional crossing transition.
       const skyDifference = (b.slot.skyWeight ?? 0) - (a.slot.skyWeight ?? 0);
       if (skyDifference) return skyDifference;
-      // A fading world behind the player shouldn't hide a discovery ahead.
-      const viewDifference = Number(alignment(b.slot) > alignmentThreshold) - Number(alignment(a.slot) > alignmentThreshold);
-      if (viewDifference) return viewDifference;
-      // A just-triggered reveal is already a raster candidate, even at zero opacity.
-      const weightDifference = (b.slot.active ? 1 : b.slot.weight) - (a.slot.active ? 1 : a.slot.weight);
-      if (weightDifference) return weightDifference;
-      const alignmentDifference = alignment(b.slot) - alignment(a.slot);
-      if (alignmentDifference) return alignmentDifference;
-      const distanceDifference = (a.slot.distance ?? 0) - (b.slot.distance ?? 0);
+      // A newly entered reveal range takes priority over a retreating fade.
+      const activeDifference = Number(Boolean(b.slot.active)) - Number(Boolean(a.slot.active));
+      if (activeDifference) return activeDifference;
+      const distanceDifference = (a.slot.distance ?? Infinity) - (b.slot.distance ?? Infinity);
       if (distanceDifference) return distanceDifference;
+      const weightDifference = b.slot.weight - a.slot.weight;
+      if (weightDifference) return weightDifference;
       const diagonalA = a.slot.i !== currentCell.i && a.slot.j !== currentCell.j ? 1 : 0;
       const diagonalB = b.slot.i !== currentCell.i && b.slot.j !== currentCell.j ? 1 : 0;
       if (diagonalA !== diagonalB) return diagonalA - diagonalB;
@@ -210,9 +209,10 @@ export function renderScaleForCell({
   sameWorldAsCurrent,
   quality,
   impostorOverscan = CONFIG.performance.impostorOverscan,
+  fullSizeImpostor = false,
   sameWorldUseCurrentScale = CONFIG.performance.sameWorldUseCurrentScale,
 }) {
-  if (isCurrent || (sameWorldUseCurrentScale && sameWorldAsCurrent)) return 1;
+  if (isCurrent || fullSizeImpostor || (sameWorldUseCurrentScale && sameWorldAsCurrent)) return 1;
   return Math.min(1, quality.impostorScale * impostorOverscan);
 }
 

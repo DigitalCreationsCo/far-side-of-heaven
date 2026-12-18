@@ -1,6 +1,6 @@
 # Far Side Of Heaven performance model
 
-The host targets **44 fps on desktop and on recent high-end mobile devices**. That is a 22.7 ms
+The host targets **60 fps on low-end PCs and recent high-end mobile devices**. That is a 16.67 ms
 whole-frame budget. The compositor is responsible for enforcing that budget because contributors cannot
 know which other worlds, devices, or transition states their world will share the frame with.
 
@@ -41,8 +41,14 @@ timed fades finish; behind-the-player speculative worlds can be released.
 Each frame chooses at most two cell ordinals:
 
 1. the current cell, always;
-2. the sky-transition partner during its timed shift; otherwise the strongest neighbour in range,
-   preferring the closest aligned plot ahead of the player.
+2. the sky-transition partner during its timed shift, otherwise the neighbour whose portal seam
+   is closest to the player. Cells within their positional reveal range take priority over retreating
+   fades. Equal distances are resolved by fade weight, then by cardinal adjacency and stable slot order.
+
+Impostor selection and residency depend on the player's atlas position and portal transition state.
+Camera heading, pitch, and the view frustum never select or cull whole impostor layers. The distance
+is measured in metres from the current plot's seam, independent of the destination plot's size.
+Camera pose still determines the contents and refresh timing of the selected impostor raster.
 
 Repeated uses of the same world in different cells are **not** collapsed visually: they are different
 poses of one shared instance and may both be required at a diagonal corner. They share geometry/textures
@@ -56,8 +62,11 @@ resizing the shared post-processing pipeline back and forth.
 
 ## Adaptive quality tiers
 
-The runtime measures the rolling average frame time over up to 90 frames. It degrades quickly when the
-average exceeds the 22.7 ms budget and recovers slowly to avoid oscillation and render-target churn.
+The controller maintains a rolling sum over up to 90 frames. It caps each interval at
+two frame budgets for tier decisions and requires repeated late frames before reducing
+quality. Full intervals remain in the measurements. Downgrades begin after at least
+30 observations at more than 103% of budget on average. Recovery requires an average
+below 90% of budget and observes an eight-second cooldown after a tier change.
 
 | Tier | Pixel scale | MSAA | Live cadence |
 |---|---:|---:|---:|
@@ -97,13 +106,76 @@ Do not include skies, backdrops, particles, transparent decorative surfaces, alp
 small plants, or small props. The host omits those non-material/degenerate coverage cases automatically;
 use additive proxies for large water or terrain surfaces generated inside custom vertex shaders.
 
+The two-layer compositor reuses the final reprojected mask sample and resolves depth ties
+in favour of the occupied cell. An adapter can set `coverageDepthPass` to the scene that
+wrote its private depth attachment. The host verifies the perspective view, target size
+and viewport, reconstructs positions for up to 32 clipping planes and retains analytic
+sky coverage underneath. Unsupported passes fall back to geometry. Set `colorOnlyOutput`
+only when the last pass draws a fullscreen image and depth testing is finished.
+
+Lanternfall uses `fullSizeImpostor` to keep the film's existing sensor detail through the
+colour and mask copies. At the high preset this raises each output dimension from 62.4%
+to 100% of the host buffer. The extra pixels cost memory and bandwidth. Offscreen formation
+slots are removed per camera, including their matching lights. Tokyo batches the larger
+sets of opaque meshes in sections so the camera can reject geometry behind the player.
+
+## Measuring the 60 FPS target
+
+The frame budget is 1000 / 60 ms. The benchmark counts every interval over this value,
+including spikes. The HUD shows the same count for its rolling window. On 60 Hz displays
+timestamp rounding alone can put a frame just over budget. Check the worst interval and
+p95/p99 alongside the count to distinguish rounding from a skipped refresh.
+
+Run `npm run dev` and open the [benchmark](http://127.0.0.1:5173/dev/performance.html?quality=low&seconds=2&seed=4400).
+It loads one world at a time at 1280 × 720 CSS pixels, waits for visible layers and allows
+900 ms to settle before each phase. It measures the normal frame loop during stationary
+views, turns and edge sweeps. This excludes initial loading. Some edges only show one
+layer. Check the layer names before treating a sample as a composite.
+
+- [Tokyo looking north toward Lanternfall](http://127.0.0.1:5173/dev/performance.html?seconds=3&quality=high&worlds=tokyo-platform&neighbor=lanternfall&side=north&edge) tests the end of the platform.
+- [Freeblock to Canopy Passage](http://127.0.0.1:5173/dev/performance.html?worlds=freeblock&neighbor=canopy-passage&seed=4400&quality=low&cross&seconds=3) starts close to the edge and holds W. The harness checks the destination cell and reports a missing requested neighbour.
+- Add `&draws` to inspect the largest triangle submissions in a separate frame before measurement.
+- Use `seconds=10` for longer runs. Qualification requires testing on the intended PC at its actual resolution and refresh rate, including cold loads and continuous travel.
+
+### Development samples
+
+Apple M1, in-app browser, 75 Hz, seed 4400. The two-second low-preset sweep covered all
+11 worlds. Of 33 samples, 28 had no interval over budget. These are short development
+measurements. They cannot establish minimum PC performance.
+
+| World | Still FPS | Turn FPS | Edge FPS | Over-budget frames across phases | Worst ms |
+|---|---:|---:|---:|---:|---:|
+| Canopy Passage | 75.0 | 75.0 | 75.0 | 0 | 14.4 |
+| Lanternfall | 75.0 | 75.0 | 75.0 | 0 | 16.0 |
+| Seijaku | 42.3 | 45.7 | 75.0 | 121 | 40.6 |
+| Sublevel Studio | 75.0 | 75.0 | 75.0 | 0 | 14.3 |
+| The Narrows | 75.0 | 75.0 | 75.0 | 0 | 14.4 |
+| Vespera | 75.0 | 75.0 | 75.0 | 0 | 14.4 |
+| Frozen Battle | 75.0 | 62.0 | 75.0 | 26 | 27.5 |
+| Freeblock | 75.0 | 71.5 | 75.0 | 1 | 106.6 |
+| Strada | 75.0 | 75.0 | 75.0 | 0 | 14.4 |
+| Tokyo Platform | 75.0 | 75.0 | 75.0 | 0 | 14.3 |
+| Port Solana | 75.0 | 74.5 | 75.0 | 1 | 26.6 |
+
+This sweep preceded the final shader warm-up changes. Afterwards, three-second tests of
+the Tokyo–Lanternfall high-preset edge and the Freeblock–Canopy Passage low-preset
+crossing both measured 75 FPS with zero late frames out of 225 each. Worst intervals
+were 14.6 and 14.4 ms respectively.
+
+In a follow-up run with the original garden ray shader, Seijaku turning improved from
+728.6 to 635.8 draws per frame. It averaged 50.2 FPS with 50 of 101 frames over budget.
+Frozen Battle turning went from 3.15 million to 1.78 million triangles per frame. The
+single-channel density texture kept the film's original green bytes, coordinates and
+filtering. A trial packing the remaining channels separately measured 61 FPS and was
+removed to save memory. The 62 FPS result above uses the retained density path.
+
 ## Metrics and profiling
 
 Press **P** to toggle the performance HUD. `?debug=1` or `?metrics=1` opens it initially.
 
 The HUD shows:
 
-- fps and average/p50/p95/p99 frame times;
+- fps, late frame counts, worst interval and average/p50/p95/p99 frame times;
 - CPU and compositor timing;
 - draw calls and triangles for the entire multi-pass frame;
 - rendered layer count, representation modes, and raster updates;
@@ -137,7 +209,7 @@ When investigating a regression, first establish whether the cost is:
 5. **adapter CPU bound** — high CPU time with modest raster counts;
 6. **memory bound** — large render-target/heap counts causing eviction, GC, or browser GPU process pressure.
 
-## Validation snapshot for the cinematic ports
+## Historical validation snapshot for the cinematic ports
 
 These are representative local Chrome/Metal measurements at 1280×720 with a locked quality tier, not
 guarantees or hard limits. Startup compile spikes are included in the average; render-target bytes are
@@ -154,8 +226,8 @@ the host's conservative estimate and depend on the output resolution.
 | Frozen Battle ⇄ Strada edge | critical | about 53 fps | two live layers | both worlds | 20.5 MB |
 
 Frozen Battle is intentionally the outlier: it preserves a film-grade procedural battlefield. The
-adapter's static batching, detail classes, debris density, resolution caps, and frozen shadow pass make
-`critical` fit the whole-frame budget in the measured single-world and transition cases. Locked `high`
+adapter's static batching, detail classes, debris density, resolution caps, and frozen shadow pass reduced
+frame time, though these earlier measurements also missed the current target. Locked `high`
 retains substantially more cinematic geometry, MSAA, ambient occlusion, volumetrics, and framebuffer
 memory; adaptive quality is expected to step down from it on GPUs that cannot sustain the budget.
 Its roughly five-second procedural build is normally hidden by the directional scene-build ring rather
@@ -193,13 +265,13 @@ Contributors should treat these as porting requirements rather than optional pol
 - Keep immutable upstream source in `upstream/`; make these adaptations in `world.js` or adapter-owned
   helper files.
 
-## Practical 44 fps checklist
+## Practical 60 fps checklist
 
 A world is in good shape when, on a recent high-end phone:
 
 - it is ready before the fade band when approaching at sprint speed;
 - its first live frame does not produce a visible compile/upload hitch;
-- steady-state colour rendering is comfortably below 22.7 ms at the tier it triggers;
+- steady-state colour rendering is comfortably below 16.67 ms at the tier it triggers;
 - coverage-proxy depth cost is a small fraction of colour cost;
 - peak memory leaves room for two rasterized worlds plus one preloading world;
 - quality `critical` remains visually coherent even if shadows, reflections, density, or neighbour update rate drop.

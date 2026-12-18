@@ -4,8 +4,8 @@
 // and an adapter-owned dusk neon atmosphere instead of porting the game UI, agents, audio or input.
 import * as THREE from 'three';
 
-const PLOT_CENTER = [-0.25, -14.0];
-const SHAPE_CENTER = [-0.25, -14.0];
+const PLOT_CENTER = [-0.25, -17.0];
+const SHAPE_CENTER = [-0.25, -17.0];
 
 // Mercer Street's walkable district is only about 45 m long. The rectangle also includes the three
 // walk-in interiors (x to ±18.3 m) and the overpass at the northern end. The plot centre is the
@@ -15,8 +15,16 @@ const SHAPE_CENTER = [-0.25, -14.0];
 export const boundary = {
   floor: 0,
   plot: { center: PLOT_CENTER, yaw: 0 },
-  shape: { type: 'rect', center: SHAPE_CENTER, width: 48, depth: 87, rotation: 0 },
+  shape: { type: 'rect', center: SHAPE_CENTER, width: 48, depth: 99, rotation: 0 },
+  // Match the street datum to the Narrows lake on whichever edge the atlas joins.
+  edgeHeights: Object.fromEntries(['north', 'south', 'east', 'west'].map(side =>
+    [side, { neighbors: { 'the-narrows': 0 } }])),
   hardClip: true,
+  imposterClip: true,
+  portal: { 
+    edgeFadeFraction: 0.5,
+  },
+  requiresPhysics: true,
 };
 
 export const preload = [
@@ -163,12 +171,12 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
     { GLTFLoader },
     { MeshoptDecoder },
     { cityStreetSigns },
-    { openModuleDoors },
+    { createWalking },
   ] = await Promise.all([
     import('three/addons/loaders/GLTFLoader.js'),
     import('../../vendor/meshoptimizer/meshopt_decoder.mjs'),
     import('./upstream/client/world/street-signs.js'),
-    import('./upstream/client/world/mercer/open-doors.js'),
+    import('../../src/freeblock-walking.js'),
   ]);
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(cityStreetSigns);
@@ -205,7 +213,6 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
 
   const baseStreet = await loadGlb('mod_base_street.glb');
   baseStreet.name = 'FreeBlock base street';
-  openModuleDoors('mod_base_street', baseStreet);
   const hiddenProxyNames = new Set(['proxy_afterglow_bar', 'proxy_afterglow_patio_1', 'proxy_afterglow_patio_2', 'proxy_bank_lobby', 'proxy_convenience_store']);
   const exteriorGround = [];
   baseStreet.traverse(node => {
@@ -215,7 +222,7 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
   scene.add(baseStreet);
   await breathe();
 
-  const modules = [];
+  const modules = [{ id: manifest.moduleId, root: baseStreet }];
   for (const spec of manifest.slots ?? []) {
     const file = spec.moduleUrl?.split('/').pop();
     if (!file) continue;
@@ -223,13 +230,13 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
     moduleRoot.name = spec.moduleId;
     moduleRoot.position.fromArray(spec.position);
     moduleRoot.rotation.set(spec.rotationEulerRad[0], spec.rotationEulerRad[1], spec.rotationEulerRad[2], 'XYZ');
-    openModuleDoors(spec.moduleId, moduleRoot);
     scene.add(moduleRoot);
-    modules.push(moduleRoot);
+    modules.push({ id: spec.moduleId, root: moduleRoot });
     debug('mounted shop module', { id: spec.moduleId, position: spec.position });
     await breathe();
   }
 
+  const physics = await createWalking({ root: scene, modules }, { thresholdClearance: 0.08 });
   const wetMaterials = configurePbrAndShadows(scene, quality);
 
   const hemisphere = new THREE.HemisphereLight(new THREE.Color(0x33466f), new THREE.Color(0x1c1110), quality === 'critical' ? 0.42 : 0.58);
@@ -288,13 +295,21 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
   if (quality === 'critical') renderer.shadowMap.autoUpdate = false;
 
   return {
-    groundAt: x => (Math.abs(x) < 5.2 ? -0.16 : 0),
+    physics,
+    groundAt(x, z) {
+      const floor = physics.floorAt(x, z);
+      return Number.isFinite(floor) ? floor : Math.abs(x) < 5.2 ? -0.16 : 0;
+    },
     staticCoverage: true,
     coverageClip: false,
     coverageExclude: [
       sky,
       // ...exteriorGround,
     ],
+    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => {
+      if (worldId !== 'canopy-passage') return null;
+      return 10;
+    },
     frame({ time }) {
       for (const { material, base, phase } of emissiveMaterials) {
         material.emissiveIntensity = base * (0.92 + 0.06 * Math.sin(time * 2.1 + phase) + 0.02 * Math.sin(time * 8.7 + phase * 1.9));
@@ -309,6 +324,6 @@ export async function create({ renderer, scene: hostScene, camera, breathe, disp
         shadowsFrozen = true;
       }
     },
-    dispose: () => disposeScene(scene),
+    dispose() { physics.dispose(); disposeScene(scene); },
   };
 }

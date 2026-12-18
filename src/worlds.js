@@ -215,6 +215,14 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   function outputOf(world, ordinal, scale = 1) {
     while (world.outputs.length <= ordinal) world.outputs.push(createOutput(world, scale));
     const output = fitTargetScale(world.outputs[ordinal], scale);
+    // Film adapters already depth-test geometry in their private scene pass.
+    // The final fullscreen grade only writes colour. Drop the redundant attachment
+    // once the adapter declares this, including on an output allocated at startup.
+    if (world.instance?.colorOnlyOutput && output.depthBuffer && !output.stencilBuffer
+      && !output.depthTexture && !usesColorDepth(world)) {
+      output.dispose();
+      output.depthBuffer = false;
+    }
     // The initial output may already have been allocated during adapter warm-up,
     // before the instance could declare its coverage contract.
     if (usesColorDepth(world) && !output.depthTexture) {
@@ -713,7 +721,9 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
           else instance.frame?.({ time: 0, dt: 0, weight: 0, camera: world.camera, renderer: world.renderer });
           world.collecting = false;
         }
-        await warmPasses(world.renderer, world.passes, () => !signal.aborted, nextFrame);
+        world.warmProgress = 0;
+        await warmPasses(world.renderer, world.passes, () => !signal.aborted, nextFrame,
+          progress => { world.warmProgress = progress; });
       } catch (error) {
         log('warn', `"${world.id}" warm-up skipped:`, error);
       } finally { world.collecting = false; }
@@ -728,6 +738,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     } finally {
       setCurrentWorld(null);
       world.collecting = false;
+      world.warmProgress = undefined;
       world.passes.length = 0;
       if (signal.aborted || world.status === 'failed') unload(world);
       else onStatus(world);
@@ -889,6 +900,62 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
     return world.outputs[ordinal].texture;
   }
 
+  // Snapshot the occupied view before a repeated atlas tile can replace its camera.
+  // The compositor overwrites the drawing buffer later in this same frame.
+  function captureWireframe(world, canvas, pose) {
+    let entries = world.coveragePasses;
+    if (pose) {
+      // Opening shots can use a completely different pose. Keep the adapter's
+      // camera untouched while shaders compile and project from the spawn point.
+      entries = new Map();
+      for (const { scene, camera } of world.passes) {
+        if (!scene.isScene || !camera.isPerspectiveCamera || camera.fov === 90
+          || world.adoption?.relativeCameras?.has(camera) || entries.has(scene)) continue;
+        const view = new THREE.PerspectiveCamera(pose.fov,
+          renderer.domElement.width / renderer.domElement.height, camera.near, camera.far);
+        view.position.set(pose.x, pose.y, pose.z);
+        view.rotation.set(pose.pitch, pose.heading, 0, 'YXZ');
+        view.layers.mask = camera.layers.mask;
+        entries.set(scene, view);
+      }
+    }
+    if (!entries.size) return false;
+    const depth = new THREE.MeshBasicMaterial({
+      colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+    const lines = new THREE.MeshBasicMaterial({ wireframe: true, fog: false, toneMapped: false });
+    const hidden = new Map(), transmissions = new Map();
+    const target = renderer.getRenderTarget(), autoClear = renderer.autoClear;
+    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    const shadows = renderer.shadowMap;
+    const autoShadow = shadows.autoUpdate, dirty = shadows.needsUpdate;
+    try {
+      shadows.autoUpdate = shadows.needsUpdate = false;
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.setClearColor(0, 1);
+      renderer.clear();
+      for (const material of [depth, lines]) {
+        renderCoveragePass(world, entries, material, world.traversalPlanes, hidden, transmissions);
+      }
+      const source = renderer.domElement;
+      canvas.width = source.width;
+      canvas.height = source.height;
+      canvas.getContext('2d').drawImage(source, 0, 0);
+      return true;
+    } finally {
+      for (const objects of hidden.values()) for (const object of objects) object.visible = true;
+      for (const [material, value] of transmissions) material.transmission = value;
+      shadows.autoUpdate = autoShadow;
+      shadows.needsUpdate = dirty;
+      renderer.autoClear = autoClear;
+      renderer.setClearColor(color, alpha);
+      renderer.setRenderTarget(target);
+      depth.dispose();
+      lines.dispose();
+    }
+  }
+
   function coverageMask(world, ordinal = 0) {
     const target = world.coverageMasks[ordinal];
     return target?.userData.valid ? target.texture : null;
@@ -925,12 +992,19 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
         renderer.autoClear = false;
         renderer.setClearColor(0, 0);
         renderer.clear();
-        for (const scene of scenes) {
-          const background = scene.background;
-          try {
-            scene.background = null;
-            renderer.render(scene, camera);
-          } finally { scene.background = background; }
+        // Sky meshes and distance fog are authored for a ground-level camera.
+        // From overhead they can hide the entire map. Use the same exclusions
+        // as the architectural wireframe pass and restore every authored value.
+        const hidden = new Map(), transmissions = new Map();
+        const fogs = new Map(scenes.map(scene => [scene, scene.fog]));
+        try {
+          for (const scene of scenes) scene.fog = null;
+          renderCoveragePass(world, scenes.map(scene => [scene, camera]), null,
+            world.traversalPlanes, hidden, transmissions);
+        } finally {
+          for (const [scene, fog] of fogs) scene.fog = fog;
+          for (const objects of hidden.values()) for (const object of objects) object.visible = true;
+          for (const [material, value] of transmissions) material.transmission = value;
         }
         read = renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size, pixels);
       } finally { releaseRenderer(); }
@@ -973,10 +1047,11 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   function tick(dt, visible = []) {
-    const revealSeconds = portalConfig.revealSeconds ?? REVEAL_SECONDS;
     for (const world of worlds.values()) {
       world.visible = visible.includes(world.id);
       if (world.status === 'ready' && world.reveal < 1) {
+        const plotPortal = world.manifest.plot?.portal ?? {};
+        const revealSeconds = plotPortal.revealSeconds ?? portalConfig.revealSeconds ?? REVEAL_SECONDS;
         world.reveal = Math.min(1, world.reveal + dt / revealSeconds);
         if (world.reveal === 1 && world.preview) dropPreview(world);
       }
@@ -994,7 +1069,7 @@ export function createWorldHost({ renderer, canvas, urlWorlds, manifests, snapsh
   }
 
   return {
-    worlds, request, release, prefetch, draw, coverageMask, captureMiniature, releaseRenderer, resize, tick, dispose, setMsaaSamples,
+    worlds, request, release, prefetch, draw, captureWireframe, coverageMask, captureMiniature, releaseRenderer, resize, tick, dispose, setMsaaSamples,
     reconfigureCoverage: configureCoverageMaterials,
     // Deprecated compatibility alias for the first portal-mask implementation.
     foregroundMask: coverageMask,

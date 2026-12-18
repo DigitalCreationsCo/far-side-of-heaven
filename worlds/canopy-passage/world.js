@@ -10,6 +10,7 @@ export const boundary = {
   floor: 0,
   shape: { type: 'rect', center: [0.5, -64], width: 145, depth: 184, rotation: 0 },
   edgeFadeFraction: 0.1,
+  hardClip: true,
 };
 
 export async function create({ renderer, camera, breathe, disposeScene, quality: hostQuality }) {

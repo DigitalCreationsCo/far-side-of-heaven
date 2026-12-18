@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Port Solana</title>
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;overflow:hidden;background:#09191e;color:#fff;font-family:system-ui,sans-serif}
+#world{display:block;width:100vw;height:100vh;outline:0}
+#arrival{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:end;justify-content:space-between;padding:7vw;background:radial-gradient(ellipse at 80% 42%,#ffdbac55 0%,transparent 45%),linear-gradient(#204458,#80abb0 36%,#ffbc91 55%,#366974 55.2%,#112f3a 68%,#071d26);pointer-events:none}
+#arrival[hidden],#engine-panel[hidden],#metrics[hidden],#faults:empty{display:none}
+#arrival .ps-imprint{position:absolute;top:7%;left:7.3vw;color:#a5f6e8;display:flex;align-items:center;gap:.9em;font-size:clamp(10px,1.08vw,16px);font-weight:500;letter-spacing:.28em}
+#arrival .ps-imprint svg{width:clamp(20px,min(3.4vw,5vh),56px);height:auto}
+#arrival h1{margin:0 0 20px;font:italic clamp(46px,7vw,128px)/1 Georgia,serif;letter-spacing:-.055em}
+#arrival small{font-size:11px;letter-spacing:.24em;text-transform:uppercase}
+#loadline{width:clamp(200px,27vw,440px);height:2px;margin:16px 0;background:#fff3}
+#loadline i{display:block;height:100%;background:#ffdfb6;transform-origin:left;transform:scaleX(0);transition:transform .28s ease}
+#metrics,#engine-panel,#faults{position:fixed;z-index:2147483640;top:12px;padding:12px;background:#041015d9;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;max-height:86vh;overflow:auto}
+#metrics{margin:0;left:12px;pointer-events:none}#engine-panel{right:12px}#engine-panel button{display:block;width:100%;padding:7px;margin:3px 0;border:1px solid #8de0da55;background:#24535a;color:white;cursor:pointer}
+#faults{left:12px;top:auto;bottom:12px;color:#ffad97;max-width:80vw}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<canvas id="world" tabindex="0"></canvas>
+<div id="arrival"><span class="ps-imprint"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-label="Meridian" fill="currentColor"><path d="M48 1 41 31 48 39 52 39 59 31 52 1Z M48 99 41 69 48 61 52 61 59 69 52 99Z M39 13C21 17 14 34 2 44L19 40Q27 27 36 25Z M61 87C79 83 86 66 98 56L81 60Q73 73 64 75Z M61 13C75 16 88 29 98 44L75 50 58 41 64 33 76 39Q70 28 64 25Z M39 87C25 84 12 71 2 56L25 50 42 59 36 67 24 61Q30 72 36 75Z M50 43 57 50 50 57 43 50Z"/></svg>MERIDIAN</span><div><h1>Port Solana</h1><div id="loadline"><i></i></div><small id="stage">Approaching the coast</small></div><small id="percent">0%</small></div>
+<pre id="metrics" hidden></pre><div id="engine-panel" hidden></div><div id="faults"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

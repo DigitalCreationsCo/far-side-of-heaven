@@ -1,0 +1,27 @@
+{
+  "name": "port-solana",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "shoot": "node tools/shoot.mjs",
+    "bench": "node tools/bench.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --check tools/release.mjs && node tools/test-physics.mjs && node tools/test-core.mjs && node tools/test-flight.mjs && node tools/test-gpu-lock.mjs && node tools/test-gate.mjs && node tools/test-board.mjs && node tools/test-parallel.mjs && node tools/test-residents.mjs && node tools/test-meter.mjs",
+    "test:play": "node tools/test-engine.mjs --file",
+    "report": "node tools/audit.mjs out/engine/r3-proof - && node tools/report.mjs out/engine/r3-proof out/engine/r3-service-rc/sweep out/engine/r3-final --compare",
+    "gate": "node tools/audit.mjs out/engine/r3-proof - --gate",
+    "gate:record": "node tools/shoot.mjs --file --perf --gate --quiet 5 --out out/engine/recording",
+    "candidate": "node tools/candidate.mjs --sweep --programs out/engine/r3-cook9/programs.json.gz",
+    "gate:check": "node tools/audit.mjs out/engine/recording - --gate",
+    "test:modules": "node tools/test-modules.mjs",
+    "drive": "node tools/drive.mjs",
+    "integration": "node tools/landings.mjs --force",
+    "integration:watch": "node tools/landings.mjs --watch",
+    "verify": "node tools/release.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0",
+    "three": "0.187.0"
+  }
+}

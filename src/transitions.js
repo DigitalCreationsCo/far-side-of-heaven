@@ -1,4 +1,4 @@
-import { EYE_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
+import { EYE_HEIGHT_METERS, FLOOR_HEIGHT_METERS, metersInCell, smoothstep, toWorldFrame } from './atlas.js';
 import { distancesToCellSeams, edgesOf, EDGE_FADE_FRACTION, seamIsOpen, usesFullEdge } from './boundaries.js';
 import { CONFIG } from './config.js';
 
@@ -7,7 +7,7 @@ export const SKY_SHIFT_SECONDS = CONFIG.portal.skyShiftSeconds;
 export const MIN_NEIGHBOR_RANGE_METERS = CONFIG.portal.minNeighborRangeMeters;
 export const EYE_FOLLOW_RATE = CONFIG.position.eyeFollowRate;
 // One shared vertical step keeps neighbouring orbital plots at the same altitude.
-export const FLOOR_HEIGHT_METERS = 64;
+export { FLOOR_HEIGHT_METERS };
 
 const sameCell = (a, b) => a?.i === b.i && a?.j === b.j;
 const cellKey = ({ i, j }) => `${i},${j}`;
@@ -38,10 +38,12 @@ export function createPortalTransition(plotAt, placement, options = {}) {
   // Linear progress is kept separately from eased weight so a reversal never jumps.
   const fades = new Map();
   return (position, now = performance.now(), { crossedBorder = portalConfig.crossedBorder ?? true } = {}) => {
-    const impostorFadeSeconds = options.impostorFadeSeconds ?? portalConfig.impostorFadeSeconds ?? IMPOSTOR_FADE_SECONDS;
-    const skyShiftSeconds = options.skyShiftSeconds ?? portalConfig.skyShiftSeconds ?? SKY_SHIFT_SECONDS;
-    const minNeighborRangeMeters = options.minNeighborRangeMeters ?? portalConfig.minNeighborRangeMeters ?? MIN_NEIGHBOR_RANGE_METERS;
-    const edgeFadeFraction = options.edgeFadeFraction ?? portalConfig.edgeFadeFraction ?? EDGE_FADE_FRACTION;
+    const currentPlot = plotAt(position.i, position.j);
+    const plotPortal = currentPlot.portal ?? {};
+    const impostorFadeSeconds = plotPortal.impostorFadeSeconds ?? options.impostorFadeSeconds ?? portalConfig.impostorFadeSeconds ?? IMPOSTOR_FADE_SECONDS;
+    const skyShiftSeconds = plotPortal.skyShiftSeconds ?? options.skyShiftSeconds ?? portalConfig.skyShiftSeconds ?? SKY_SHIFT_SECONDS;
+    const minNeighborRangeMeters = plotPortal.minNeighborRangeMeters ?? options.minNeighborRangeMeters ?? portalConfig.minNeighborRangeMeters ?? MIN_NEIGHBOR_RANGE_METERS;
+    const edgeFadeFraction = plotPortal.edgeFadeFraction ?? options.edgeFadeFraction ?? portalConfig.edgeFadeFraction ?? EDGE_FADE_FRACTION;
     const configKey = `${impostorFadeSeconds}|${skyShiftSeconds}|${minNeighborRangeMeters}|${edgeFadeFraction}|${crossedBorder}`;
 
     const crossed = !sameCell(previous, position);
@@ -67,8 +69,7 @@ export function createPortalTransition(plotAt, placement, options = {}) {
 
     const { i, j } = position;
     const { x, z } = metersInCell(position, i, j, plotAt);
-    const plot = plotAt(i, j);
-    const seams = distancesToCellSeams(plot, x, z);
+    const seams = distancesToCellSeams(currentPlot, x, z);
     const slots = [{ i, j, weight: 1, visible: true }];
     fades.delete(cellKey(position));
     const liveKeys = new Set();
@@ -83,19 +84,19 @@ export function createPortalTransition(plotAt, placement, options = {}) {
       // footprint. Unequal and curved plots can leave a real gap at their shared seam;
       // the coverage mask determines what the neighbour actually contributes there.
       const distance = edgeDistance;
-      const range = neighborRangeMeters(plot, di, dj, {
-        minNeighborRangeMeters,
-        edgeFadeFraction: plot.edgeFadeFraction ?? edgeFadeFraction,
+      const range = neighborRangeMeters(currentPlot, di, dj, {
+        minNeighborRangeMeters: currentPlot.portal?.minNeighborRangeMeters ?? minNeighborRangeMeters,
+        edgeFadeFraction: currentPlot.portal?.edgeFadeFraction ?? currentPlot.edgeFadeFraction ?? edgeFadeFraction,
       });
       // Check if the seam is open at this transverse position (gate openings)
       const neighborPlot = plotAt(i + di, j + dj);
       const seamOpen = !respectOpenings ? true
-        : (di && dj) ? usesFullEdge(plot, neighborPlot)
+        : (di && dj) ? usesFullEdge(currentPlot, neighborPlot)
         : (() => {
           const side = di > 0 ? 'east' : di < 0 ? 'west' : dj > 0 ? 'south' : 'north';
           const transverse = di && !dj ? z : !di && dj ? x : 0;
           const opposite = { east: 'west', west: 'east', north: 'south', south: 'north' }[side];
-          return seamIsOpen(plot, side, transverse) && seamIsOpen(neighborPlot, opposite, transverse);
+          return seamIsOpen(currentPlot, side, transverse) && seamIsOpen(neighborPlot, opposite, transverse);
         })();
       const inside = distance <= range && seamOpen;
       let fade = fades.get(key);
@@ -151,6 +152,7 @@ export function rasterReveal(runtime, { presentable, dt, fadeSeconds = CONFIG.po
 /** Map the authored reference surface to its atlas floor. Only the occupied cell samples terrain. */
 export function cellCameraFrame(manifest, world, meters, heading, {
   eyeHeightMeters = CONFIG.position.eyeHeightMeters,
+  placementHeight = 0,
 } = {}) {
   const plot = manifest.plot?.frame, anchor = world?.adoption?.anchor;
   const unitsPerMeter = plot?.unitsPerMeter ?? manifest.unitsPerMeter ?? 1;
@@ -158,7 +160,7 @@ export function cellCameraFrame(manifest, world, meters, heading, {
   const yaw = plot?.yaw ?? anchor?.heading ?? manifest.yaw;
   const groundDatum = world?.instance?.groundDatum;
   const localFloor = Number.isFinite(groundDatum) ? groundDatum : anchor ? anchor.y - eyeHeightMeters * unitsPerMeter : 0;
-  const floorMeters = (manifest.plot?.floor ?? 0) * FLOOR_HEIGHT_METERS;
+  const floorMeters = (manifest.plot?.floor ?? 0) * FLOOR_HEIGHT_METERS + placementHeight;
   const datum = localFloor - floorMeters * unitsPerMeter;
   const pose = toWorldFrame({ origin, yaw, unitsPerMeter }, meters, heading, 0, null, { eyeHeightMeters });
   return { pose, datum, unitsPerMeter, floorMeters };
@@ -179,9 +181,11 @@ export function heightInScene({ datum, unitsPerMeter }, ground, lift, {
 }
 
 /** Actual floor in shared atlas metres. An unloaded world is not evidence of empty space. */
-export function surfaceElevation(frame, instance) {
+export function surfaceElevation(frame, instance, cell) {
   if (!instance) return undefined;
   if (typeof instance.groundAt !== 'function') return null;
-  const height = instance.groundAt(frame.pose.x, frame.pose.z);
+  const height = cell
+    ? instance.groundAt(frame.pose.x, frame.pose.z, cell.i, cell.j)
+    : instance.groundAt(frame.pose.x, frame.pose.z);
   return Number.isFinite(height) ? (height - frame.datum) / frame.unitsPerMeter : null;
 }

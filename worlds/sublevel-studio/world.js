@@ -10,8 +10,13 @@ export const boundary = {
   plot: { center: [2.4, 4.8], yaw: 0 },
   shape: { type: 'rect', center: [0, -2], width: 34, depth: 34, rotation: 0 },
   hardClip: true,
-  impostorClip: true,
-  edgeFadeFraction: 0.12,
+  impostorClip: false,
+  portal: {
+    edgeFadeFraction: 0.002,
+    bandMeters: 1,
+    bandMaxFraction: 0.04,
+    minNeighborRangeMeters: 3,
+  }
 };
 
 
@@ -80,9 +85,55 @@ function fallbackDprCap(tier, mobile) {
   return null;
 }
 
+// The original room has an open perimeter and uses its cream background to fill the gaps.
+// Give those pixels real depth when seen as a neighbouring cell, within the clipped footprint.
+function createImpostorBackdrop(scene) {
+  if (!scene?.background?.isColor) return () => {};
+  const { center, width, depth, rotation } = boundary.shape;
+  const height = 7.6; // authored ceiling height
+  const inset = 0.01; // keep the planes just inside the hard clipping planes
+  const halfWidth = width / 2 - inset;
+  const halfDepth = depth / 2 - inset;
+  const material = new THREE.MeshBasicMaterial({
+    color: scene.background, toneMapped: false, fog: false,
+  });
+  const backdrop = new THREE.Group();
+  backdrop.name = 'Studio impostor backdrop';
+  backdrop.position.set(center[0], boundary.floor + height / 2, center[1]);
+  backdrop.rotation.y = rotation;
+  backdrop.visible = false;
+  scene.add(backdrop);
+
+  function wall(span, x, z, yaw) {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, height), material);
+    mesh.position.set(x, 0, z);
+    mesh.rotation.y = yaw;
+    backdrop.add(mesh);
+    return mesh;
+  }
+
+  const west = wall(halfDepth * 2, -halfWidth, 0, Math.PI / 2);
+  const east = wall(halfDepth * 2, halfWidth, 0, -Math.PI / 2);
+  const north = wall(halfWidth * 2, 0, -halfDepth, 0);
+  const south = wall(halfWidth * 2, 0, halfDepth, Math.PI);
+  const eye = new THREE.Vector3();
+  return frame => {
+    backdrop.visible = frame?.isNeighbor === true && !!frame.camera;
+    if (!backdrop.visible) return;
+    backdrop.worldToLocal(eye.copy(frame.camera.position));
+    // Hide entrance-facing planes explicitly so the fallback double-sided depth pass
+    // also sees through an open entrance to the interior.
+    west.visible = eye.x > -halfWidth;
+    east.visible = eye.x < halfWidth;
+    north.visible = eye.z > -halfDepth;
+    south.visible = eye.z < halfDepth;
+  };
+}
+
 function adaptPrivatePostprocessTarget(page, canvas, initialTier, mobile) {
   const api = page.window?.__sblvl;
   if (!api) return page;
+  const updateBackdrop = createImpostorBackdrop(api.scene);
   if (api.scene?.isScene) {
     optimizeLocalLights(api.scene);
     if (api.rt?.isWebGLRenderTarget) {
@@ -137,6 +188,7 @@ function adaptPrivatePostprocessTarget(page, canvas, initialTier, mobile) {
     ...page,
     frame(frame) {
       apply(frame?.qualityTier ?? initialTier, 'frame', frame?.renderScale);
+      updateBackdrop(frame);
       return frameOriginal.call(page, frame);
     },
   };
@@ -155,8 +207,8 @@ export const create = async ({ loadPage, quality, canvas }) => {
   // Sublevel exposes its render target through __sblvl. Its private half-float MSAA target is
   // expensive because the host composites into yet another target; align its resolution with the
   // host backing store and drop multisampling whenever the active tier is not high.
-  page.groundDatum = 0.16;
-  page.groundAt = (x, z) => Math.abs(x) <= 17 && Math.abs(z + 2) <= 17 ? 0 : null;
-  page.coverageClip = true;
+  // page.groundDatum = 0;
+  // page.groundAt = (x, z) => Math.abs(x) <= 17 && Math.abs(z + 2) <= 17 ? 0 : null;
+  page.coverageClip = false;
   return adaptPrivatePostprocessTarget(page, canvas, tier, mobile);
 };

@@ -10,19 +10,16 @@ export const LAKE_SURFACE_ATLAS_METERS = 0;
 // Standard eye height above ground for impostor cameras
 const EYE_HEIGHT_METERS = 1.6;
 
-// The canoe and storm water occupy a broad circular lake plot. The plot frame is the measured
-// opening camera, so walking begins in the same composition as the original film.
 export const boundary = {
   floor: -0.006,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
-  shape: { type: 'circle', center: [0, 0], radius: 60 },
-  // The storm lake is solid material at any distance, not sky or exterior scenery. An unbounded
-  // material envelope lets it depth-order against neighbours on both sides of the seam; the
-  // traversal circle still governs where crossings happen.
+  shape: { type: 'circle', center: [0, 0], radius: 200 },
   materialShape: 'unbounded',
-  // edgeFadeFraction of 0.1 triggers impostors at 10% of edge distance (6m from 60m radius edge)
-  // instead of default 20% (12m), placing impostors closer to the edge for tighter transitions.
-  edgeFadeFraction: 0.1,
+  portal: { 
+    // minNeighborRangeMeters: 100,
+    // bandMeters: 20,
+    // edgeFadeFraction: 0.1,
+  },
 };
 
 // Canvas image inputs are multi-megabyte PNGs; prefetch their bytes in the outer worker ring.
@@ -51,20 +48,13 @@ export async function create({ baseUrl, followCameras }) {
   coverageProxyScene.add(waterCoverage);
 
   return {
-    groundDatum: 0, // Align the lake itself, independent of the low opening camera.
+    groundDatum: 0, 
     groundAt: () => 0,
-    shadowGroundAt: true, // The mean lake surface is a traversal baseline, not a solid floor.
-    // coverageDepthPass is disabled because the film renderer uses a different camera (FOV 30, near 0.04, far 800)
-    // than the world camera, so matchesDepthView fails and depthSource remains null. The coverage proxy
-    // (flat water plane at y=-0.02) was explicitly designed to match the mean water surface for this case.
+    waterSurfaceAt: () => 0,
     coverageProxies: [coverageProxyScene],
-    // The canoe plot is small, while the opaque lake, storm water and rocky inlet intentionally
-    // continue outside it. They are material occluders, not sky, so coverage must not clip them.
-    // coverageDepthPass: true,
-    coverageClip: false,
-    // Render Strada impostor at lake level (0 atlas meters) for water surface alignment
-    // Return absolute eye height (lake surface + eye height)
-    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => worldId === 'strada' ? LAKE_SURFACE_ATLAS_METERS + EYE_HEIGHT_METERS : null,
+    coverageDepthPass: false,
+    coverageClip: true,
+    // impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => worldId === 'strada' ? 50 : null,
     resize: (width, height) => show.resize(width, height),
     frame: ({ time }) => show.render((PREVIEW_TIME + time) % duration),
   };

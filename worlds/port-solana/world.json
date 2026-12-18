@@ -1,0 +1,13 @@
+{
+  "name": "Port Solana",
+  "authors": [{ "name": "RezAIT00", "url": "https://github.com/rezait00" }],
+  "source": {
+    "repo": "https://github.com/rezait00/port-solana",
+    "commit": "ad00d51984f33fd63c129d9db6e4d72138b5e38e",
+    "license": "no project license granted: permission from the author pending"
+  },
+  "credits": ["Port Solana — 10 000 CE. Original procedural artwork and game by RezAIT00. three.js is MIT licensed."],
+  "biome": ["city", "water", "coast", "future", "architecture"],
+  "unitsPerMeter": 1,
+  "halfSize": 1450
+}

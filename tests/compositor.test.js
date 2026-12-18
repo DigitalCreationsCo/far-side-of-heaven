@@ -65,6 +65,47 @@ describe('createCompositor drawing state', () => {
   }
   const texture = { isTexture: true };
 
+  it('draws the underwater overlay only when submerged and restores renderer clearing', () => {
+    const renderer = fakeRenderer();
+    renderer.autoClear = true;
+    const compositor = createCompositor(renderer);
+    compositor.drawUnderwater(0, 1, 0);
+    expect(renderer.calls).toHaveLength(0);
+    compositor.drawUnderwater(2, 1, .1);
+    expect(renderer.calls).toHaveLength(1);
+    expect(renderer.calls[0].material.uniforms.depth.value).toBe(2);
+    expect(renderer.autoClear).toBe(true);
+    compositor.draw([{ texture, reveal: 1, weight: 1, i: 0, j: 0 }], { i: 0, j: 0 });
+    expect(renderer.calls[1].material.uniforms.sourceMap).toBeTruthy();
+    compositor.dispose();
+  });
+
+  it('uses world-space underwater optics and lowers volumetric samples for critical quality', () => {
+    const renderer = fakeRenderer();
+    const compositor = createCompositor(renderer);
+    const surfaceMap = new THREE.Texture();
+    const sunDirection = new THREE.Vector3(-1, 1, 0).normalize();
+    compositor.drawUnderwater(4, 12, .25, {
+      worldId: 'port-solana', heading: .7, x: 11, z: -23, fov: 75, aspect: 2, quality: 'critical',
+      optics: { surfaceMap, causticMap: true, sunDirection, illumination: .65 },
+    });
+    const u = renderer.calls[0].material.uniforms;
+    expect(u.cameraXZ.value.toArray()).toEqual([11, -23]);
+    expect(u.heading.value).toBe(.7);
+    expect(u.sunDirection.value.toArray()).toEqual(sunDirection.toArray());
+    expect(u.hasCausticMap.value).toBe(1);
+    expect(u.volumeSteps.value).toBe(5);
+    expect(u.particleSteps.value).toBe(12);
+    expect(u.surfaceMap.value).not.toBe(surfaceMap); // World-owned texture is released after the draw.
+    compositor.drawUnderwater(2, 14, 0, { worldId: 'the-narrows', quality: 'high' });
+    expect(u.hasSurfaceMap.value).toBe(0);
+    expect(u.hasCausticMap.value).toBe(0);
+    expect(u.volumeSteps.value).toBe(12);
+    expect(u.illumination.value).toBe(.57);
+    surfaceMap.dispose();
+    compositor.dispose();
+  });
+
   it('keeps a fully visible current raster intact while an incoming cell has no visible pixels', () => {
     const renderer = fakeRenderer();
     const compositor = createCompositor(renderer);

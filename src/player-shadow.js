@@ -25,7 +25,7 @@ export function createPlayerShadow() {
   function configure(shadow, instance) {
     if (!shadow || !instance || shadow.clearance >= 5) return false;
     if (instance.shadowGroundAt === false) return false;
-    const groundAt = instance.shadowGroundAt ?? instance.groundAt;
+    const groundAt = instance.shadowGroundAt ? (x, z) => instance.shadowGroundAt(x, z, shadow.floor) : instance.groundAt;
     if (typeof groundAt !== 'function') return false;
     const { x, z, floor, clearance, unitsPerMeter: scale } = shadow;
     const center = typeof instance.shadowGroundAt === 'function' ? groundAt(x, z) : floor;

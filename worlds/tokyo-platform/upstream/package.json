@@ -1,0 +1,31 @@
+{
+  "name": "tokyo-platform",
+  "private": true,
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5326 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "textures": "python scripts/textures.py",
+    "profile": "node scripts/profile.mjs",
+    "preview": "vite preview --port 4326 --strictPort",
+    "bake": "node scripts/bake.mjs",
+    "capture": "node scripts/capture.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
+    "@pixiv/three-vrm": "^3.6.1",
+    "gputex": "^0.16.0",
+    "ktx-parse": "1.1.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "playwright-core": "1.65.2",
+    "three-mesh-bvh": "^0.10.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  }
+}

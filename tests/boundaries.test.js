@@ -3,7 +3,7 @@ import {
   EDGE_FADE_FRACTION, validateWorldBoundary, normalizeBoundaryShape, boundaryPlotFrame, shapeContains,
   rayDistanceToShape, plotAxes, scenePointFromPlotMeters, edgeDistancesAt, centerEdgeDistances,
   fadeBandsOf, createBoundaryPlot, uniformEdges, edgesOf, metersFromNormalised, normalisedFromMeters,
-  distancesInPlot, bandsOf, clippingPlaneSpecs,
+  distancesInPlot, bandsOf, clippingPlaneSpecs, seamIsOpen,
 } from '../src/boundaries.js';
 
 const rect = { type: 'rect', center: [0, 0], width: 20, depth: 10 };
@@ -11,6 +11,12 @@ const circle = { type: 'circle', center: [0, 0], radius: 10 };
 const frame = (extra = {}) => ({ center: [0, 0], yaw: 0, unitsPerMeter: 1, ...extra });
 
 describe('validateWorldBoundary', () => {
+  it('accepts an opening without a span across the entire edge', () => {
+    const plot = createBoundaryPlot({ shape: rect, openings: [{ side: 'west' }] }, {});
+    expect(seamIsOpen(plot, 'west', -100)).toBe(true);
+    expect(seamIsOpen(plot, 'west', 100)).toBe(true);
+    expect(seamIsOpen(plot, 'east', 0)).toBe(false);
+  });
   it('accepts complete rectangle and circle boundaries', () => {
     expect(validateWorldBoundary({ plot: { center: [0, 0], yaw: 0 }, shape: rect })).toEqual([]);
     expect(validateWorldBoundary({ plot: { center: [0, 0] }, shape: circle })).toEqual([]);

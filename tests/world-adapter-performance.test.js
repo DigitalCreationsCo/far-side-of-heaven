@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { create as createSublevel } from '../worlds/sublevel-studio/world.js';
+import { Color, PerspectiveCamera, Scene } from '../vendor/three/three.module.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,6 +34,30 @@ function studioModuleHtml() {
 }
 
 describe('sublevel-studio performance adaptation', () => {
+  it('exports the cream backdrop inside the clipped plot only for impostors', async () => {
+    const { api, loadPage } = sublevelHarness();
+    api.scene = new Scene();
+    api.scene.background = new Color(0xb9b09d);
+    const instance = await createSublevel({ loadPage, quality: 'critical' });
+    const backdrop = api.scene.getObjectByName('Studio impostor backdrop');
+    expect(backdrop.visible).toBe(false);
+    const camera = new PerspectiveCamera();
+    camera.position.set(-20, 1.7, 20);
+    instance.frame({ camera, isNeighbor: true });
+    expect(backdrop.visible).toBe(true);
+    const [west, east, north, south] = backdrop.children;
+    expect([west.visible, east.visible, north.visible, south.visible]).toEqual([false, true, true, false]);
+    for (const wall of backdrop.children) {
+      expect(wall.material.color.equals(api.scene.background)).toBe(true);
+      expect(wall.material.depthWrite).toBe(true);
+    }
+    camera.position.set(20, 1.7, -22);
+    instance.frame({ camera, isNeighbor: true });
+    expect([west.visible, east.visible, north.visible, south.visible]).toEqual([true, false, false, true]);
+    instance.frame({ camera, isNeighbor: false });
+    expect(backdrop.visible).toBe(false);
+  });
+
   it('strips DOM-only scripts after the main module without changing upstream', async () => {
     const { calls, loadPage } = sublevelHarness();
     await createSublevel({ loadPage, quality: { name: 'critical' } });

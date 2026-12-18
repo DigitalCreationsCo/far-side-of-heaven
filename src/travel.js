@@ -1,98 +1,73 @@
-// Fast-travel transition. A screen-space golden spiral zooms a top-down snapshot from a rotated,
-// zoomed-out state into the live 3D view, crossfading at the exact match moment. Pure math plus a
-// small timeline state machine; the HUD draws the overlay using the returned transform each frame.
-
-export const FADE_SECONDS = 0.15;
-export const SPIRAL_SECONDS = 1.4;
-export const CROSSFADE_SECONDS = 0.2;
-export const START_SCALE = 3.2;
-export const ROTATION_TOTAL = Math.PI * 1.5;
-export const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ~137.5 degrees
+// Fast travel holds an atmospheric field until the destination has a presentable
+// live raster. The captured departure and destination wireframes are drawn by the HUD.
+export const DISSOLVE_SECONDS = 0.55;
+export const FIELD_SECONDS = 0.5;
+export const ASSEMBLY_SECONDS = 0.45;
+export const BUILD_SECONDS = 0.55;
 
 const clamp01 = value => Math.max(0, Math.min(1, value));
+const ease = value => {
+  const p = clamp01(value);
+  return p * p * (3 - 2 * p);
+};
 
-export function easeInOutCubic(t) {
-  const p = clamp01(t);
-  return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-}
-
-/** The spiral zoom at progress `p` in [0, 1]: scale shrinks START_SCALE → 1, rotation unwinds → 0. */
-export function spiralTransform(progress) {
-  const eased = easeInOutCubic(progress);
-  return {
-    scale: START_SCALE * Math.pow(1 / START_SCALE, eased),
-    rotation: ROTATION_TOTAL * (1 - eased),
-  };
-}
-
-/**
- * Timeline: idle → fade (3D → snapshot) → spiral (zoom+rotate) → crossfade (snapshot → live 3D).
- * The player is teleported only when the spiral begins, so the departure world fades into the
- * destination's top-down snapshot before the camera commits to the new cell. `update(dt, worldReady)`
- * returns a draw descriptor; `worldReady` gates the final crossfade so a cold destination holds the
- * snapshot until its live raster is presentable.
- */
 export function createTravel({ host, player, reducedMotion = false } = {}) {
-  let phase = 'idle';
-  let phaseElapsed = 0;
-  let previousPosition = null;
-  let pendingDestination = null;
-  let teleported = false;
+  let phase = 'idle', elapsed = 0;
+  let previousPosition, destination, teleported;
 
   const reset = () => {
-    phase = 'idle'; phaseElapsed = 0; previousPosition = null; pendingDestination = null; teleported = false;
+    phase = 'idle';
+    elapsed = 0;
+    previousPosition = destination = null;
+    teleported = false;
   };
 
   return {
     get active() { return phase !== 'idle'; },
     get currentPhase() { return phase; },
-    begin(targetId, destination) {
+    begin(targetId, position) {
       if (phase !== 'idle') return;
       host?.request?.([targetId]);
       previousPosition = { ...player?.state?.position };
-      pendingDestination = destination;
-      phaseElapsed = 0;
-      phase = 'fade';
+      destination = position;
+      phase = 'dissolve';
+      elapsed = 0;
     },
     update(dt, worldReady = false) {
-      if (phase === 'idle') return { done: true, snapshotAlpha: 0, scale: 1, rotation: 0 };
-      phaseElapsed += dt;
-
-      if (reducedMotion) {
-        // No spiral: fade through the snapshot/black, teleporting at the midpoint. Alpha peaks at 1.
-        const p = clamp01(phaseElapsed / (FADE_SECONDS * 2));
-        if (p >= 0.5 && !teleported) { teleported = true; player?.setPosition?.(pendingDestination); }
-        const done = p >= 1;
-        if (done) reset();
-        return { done, snapshotAlpha: p < 0.5 ? p * 2 : (1 - p) * 2, scale: 1, rotation: 0 };
-      }
-
-      if (phase === 'fade') {
-        const alpha = clamp01(phaseElapsed / FADE_SECONDS);
-        if (alpha >= 1) {
+      elapsed += dt;
+      if (phase === 'dissolve') {
+        const p = ease(elapsed / DISSOLVE_SECONDS);
+        if (p >= 1) {
+          phase = 'field';
+          elapsed = 0;
           teleported = true;
-          player?.setPosition?.(pendingDestination);
-          phase = 'spiral'; phaseElapsed = 0;
+          player?.setPosition?.(destination);
         }
-        return { done: false, snapshotAlpha: alpha, scale: 1, rotation: 0 };
+        return { fieldAlpha: p, wireAlpha: reducedMotion ? 0 : p * .38, build: 0 };
       }
-      if (phase === 'spiral') {
-        const progress = clamp01(phaseElapsed / SPIRAL_SECONDS);
-        const { scale, rotation } = spiralTransform(progress);
-        if (progress >= 1) {
-          if (worldReady) { phase = 'crossfade'; phaseElapsed = 0; }
-          else return { done: false, snapshotAlpha: 1, scale: 1, rotation: 0 };
+      if (phase === 'field') {
+        const p = ease(elapsed / FIELD_SECONDS);
+        if (p >= 1 && worldReady) {
+          phase = 'build';
+          elapsed = 0;
         }
-        return { done: false, snapshotAlpha: 1, scale, rotation };
+        return { fieldAlpha: 1, wireAlpha: reducedMotion ? 0 : (1 - p) * .38, build: 0 };
       }
-      // crossfade
-      const alpha = 1 - clamp01(phaseElapsed / CROSSFADE_SECONDS);
-      const done = alpha <= 0;
-      if (done) reset();
-      return { done, snapshotAlpha: alpha, scale: 1, rotation: 0 };
+      if (phase === 'build') {
+        if (reducedMotion) {
+          const p = ease(elapsed / BUILD_SECONDS);
+          if (p >= 1) reset();
+          return { fieldAlpha: 1 - p, wireAlpha: 0, build: 0 };
+        }
+        const assembly = ease(elapsed / ASSEMBLY_SECONDS);
+        const build = ease((elapsed - ASSEMBLY_SECONDS) / BUILD_SECONDS);
+        if (build >= 1) reset();
+        return { fieldAlpha: 1, wireAlpha: .32, assembly, build };
+      }
+      return { fieldAlpha: 0, wireAlpha: 0, build: 0 };
     },
     cancel() {
-      if (teleported && previousPosition && player?.setPosition) player.setPosition(previousPosition);
+      if (teleported && previousPosition) player?.setPosition?.(previousPosition);
       reset();
     },
   };

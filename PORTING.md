@@ -159,7 +159,7 @@ path as a fallback and terminate/revoke worker resources in `dispose()`.
 ## 5. Performance porting model
 
 The host enforces the frame budget globally; adapters still control scene complexity and asset format.
-The target is **44 fps on desktop and recent high-end mobile** (22.7 ms per whole frame).
+The target is **60 fps on desktop and recent high-end mobile** (16.67 ms per whole frame).
 
 ### Lifecycle mapping
 
@@ -271,3 +271,22 @@ Press **P** to toggle the performance HUD. Verify:
   storage, cookies, or tracking.
 - Do not bypass host scheduling by creating private animation loops, extra renderers, or unbounded asset
   caches.
+
+## Reusing gameplay
+
+Inventory the upstream movement, collision, interaction and animation modules before porting.
+FreeBlock imports its walking module through a separate Vite entry so the other worlds can load
+without Rapier. Keep the upstream modules intact and adapt their APIs in the world adapter.
+
+A ready instance may expose `gameplay.enter({ i, j, player, dt, input })`, `gameplay.update`
+with the same arguments, and `gameplay.leave({ i, j })`. The occupied cell receives one update
+per player tick after horizontal movement and before elevation resolution. Input includes forward,
+strafe, vertical and sprinting. Rendering a preview or additional impostor does not tick gameplay.
+Release resources in the instance's `dispose()`.
+
+For walking, expose `physics.blocks({ x, y, z }, radius, height)` with local scene coordinates
+at the feet, `physics.curbStepClearance` in metres and a baseline `groundAt(x, z)`.
+Optional `physics.floorAt(x, z, fromY, maxDistance)` returns the nearest floor below the
+given local Y or NaN on a miss. Set `boundary.requiresPhysics: true` to hold movement into
+the cell until the adapter is ready. The host tests a 0.28 m radius, 1.8 m high capsule in
+steps of at most 0.1 m and tries each horizontal axis separately after a blocked diagonal.

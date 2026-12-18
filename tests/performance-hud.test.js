@@ -41,7 +41,7 @@ describe('performance HUD', () => {
     document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'KeyP', bubbles: true }));
     expect(hud.element.hidden).toBe(false);
     expect(hud.element.querySelector('[data-m="fps"]').textContent).toBe('60.0');
-    expect(hud.element.querySelector('[data-m="budget"]').textContent).toBe('22.7ms');
+    expect(hud.element.querySelector('[data-m="budget"]').textContent).toBe('16.7ms');
     expect(hud.element.querySelector('[data-m="quality"]').textContent).toBe('high');
     expect(hud.element.textContent).toContain('js heap (page)');
     expect(hud.element.querySelector('[data-m="heap"]').parentElement.title).toContain('whole page');

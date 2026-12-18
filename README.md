@@ -9,8 +9,10 @@ npm run dev            # Vite dev server, http://127.0.0.1:5173
 npm run build          # dist/ plus a copy of worlds/
 ```
 
-Click to look, WASD to move, Q / E to turn, Shift to run, Space / R to ascend, C to descend,
+Click to look, WASD to move, Q / E to turn, Shift to run, tap Space to jump, hold Space to ascend, C to descend,
 O for credits, P for performance, L to switch theme, and M for the map.
+In the development server, open `?debug=1` and hold B to move and fly five times faster;
+it also works with Shift. This control is unavailable in production builds.
 
 Credits: while a world is on screen its title and builder sit in the upper right under the Credits
 button, and the button (or `O`) opens the Credits panel listing every registered world with its
@@ -51,7 +53,7 @@ is a procedural scene held at its frozen film instant. Its adapter bakes the sta
 quality-scales detail classes and ballistic debris, freezes the static shadow map, and caps the private
 film post-processing chain; locked `high` remains intentionally cinematic, while the adaptive tiers are
 the supported realtime path. FreeBlock keeps the MIT Mercer Street GLB district and walk-in shop modules
-without the WebGPU game layer. Strada keeps the procedural Lago di Sera road, first viaduct, vegetation,
+with upstream Rapier walking collisions. The vehicle and NPC systems are still separate. Strada keeps the procedural Lago di Sera road, first viaduct, vegetation,
 lake and ridge systems without driving, traffic, cockpit, audio or HUD. Its generation worker graph is
 rewritten into Blob modules at runtime because native module workers do not inherit the page import map.
 Strada's large raster panoramas and material atlases are visually reviewed, adapter-owned half-resolution
@@ -61,7 +63,7 @@ walking plot and are not redistributed. The habitat survey is gzip-compressed lo
 before the ordinary upstream parser runs, while lake, headland, ridge, forest-floor and wind binaries
 remain under `worlds/strada/upstream/`. See `worlds/strada/assets/README.md`. The walking adapter
 samples Strada's surveyed verge/bridge footway rather than dropping the player at the pavement edge.
-Because the host has neither collision nor swimming, Strada's walking height never drops below the lake
+Because Strada has no swimming controller, Strada's walking height never drops below the lake
 surface when the player leaves the elevated road; raw survey terrain under the water is lake bed, not a
 walkable valley floor. FreeBlock's compressed GLBs use the MIT meshoptimizer decoder vendored in
 `vendor/meshoptimizer/`.
@@ -124,11 +126,22 @@ trusted legacy worlds, not a sandbox for arbitrary contributor code.
   relative to a fixed local datum and `boundary.floor` level. Ground worlds use floor 0.
   The orbital battles use floor 1, 64 metres above the ground reference. Only the current plot supplies floor collisions;
   flight preserves absolute elevation until landing. See [floor alignment](WORLD-BOUNDARIES.md#floor-alignment) for adapter authoring.
+- **Newtonian player physics** (`src/player.js`, `src/tuning.js`). Vertical motion integrates
+  gravity plus quadratic drag in fixed sub-steps (`position.physicsSubstepSeconds`), giving a true
+  terminal velocity per posture: `terminalVelocityUpright` (spread fall) vs
+  `terminalVelocityStreamlined` (holding descend/KeyC tucks). Water is a fluid boundary, never a
+  support: feet crossing the plane keep their momentum, hydrodynamic drag
+  (`waterDragUpright`/`waterDragStreamlined`, blended by submerged body fraction) plus
+  `waterLinearDrag` bleed off kinetic energy over a realistic stopping distance, and
+  `waterBuoyancy` plus `swimThrust` (Space up, KeyC down) govern submerged motion. Crossing the
+  plane faster than `waterEntrySpeed` is a plunge; every crossing dispatches a `watersplash`
+  window event and calls `start.onSplash` with intensity, energy, and scaled particle/audio
+  parameters for FX layers to consume.
 - **Performance scheduling** (`src/main.js`, `src/performance.js`). At most two cell layers are
-  rasterized per frame: the current cell plus one nearby impostor. Contributors in the direction
-  you're looking get first choice outside the sky transition. Impostors use 42–52% base angular resolution plus a 20% overscan guard band
+  rasterized per frame: the current cell plus one nearby impostor. See the [layer scheduler](PERFORMANCE.md#layer-scheduler)
+  for selection rules. Impostors use 42–52% base angular resolution plus a 20% overscan guard band
   and refresh more often as you approach the seam.
-  Resolution, MSAA, and coverage adapt to a 44 fps frame budget.
+  Resolution, MSAA, and coverage adapt to a 60 fps frame budget.
 - **Coverage masks** (`src/worlds.js`). Portal coverage classifies inside/exterior material in a single depth pass at
   the same resolution as the color raster. Material closures may differ from traversal plots.
   Coverage updates are coupled to the colour image they describe, and adapters can supply replacement

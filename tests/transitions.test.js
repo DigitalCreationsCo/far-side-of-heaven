@@ -35,6 +35,15 @@ describe('neighbor discovery and departure', () => {
     expect(slotAt(portal(at(79.99, 400), 100), 1, 0)?.active).toBe(true);
   });
 
+  it('applies boundary portal overrides to neighbor distance and fade duration', () => {
+    const plot = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 250 },
+      portal: { minNeighborRangeMeters: 200, impostorFadeSeconds: 2 } }, {});
+    const portal = createPortalTransition(i => i === 0 ? plot : 250);
+    expect(slotAt(portal(at(201, 250), 0), 1, 0)).toBeUndefined();
+    expect(slotAt(portal(at(199, 250), 100), 1, 0)?.active).toBe(true);
+    expect(weightAt(portal(at(199, 250), 1100), 1, 0)).toBeCloseTo(0.5);
+  });
+
   it('holds the departed layer at full opacity until leaving the receiving edge band', () => {
     const portal = createPortalTransition(i => i === 0 ? 100 : 300);
     portal(at(1, 100), 0);
@@ -195,6 +204,9 @@ describe('shared atlas elevation', () => {
     const raised = cellCameraFrame({ ...terraced, plot: { floor: 1 } }, terracedWorld, meters, 0);
     expect(surfaceElevation(raised, terracedWorld.instance)).toBe(FLOOR_HEIGHT_METERS + 2);
     expect(heightInScene(raised, FLOOR_HEIGHT_METERS + 2, 0)).toBeCloseTo(10.7);
+    const ground = vi.fn(() => 9);
+    expect(surfaceElevation(raised, { groundAt: ground }, { i: 2, j: -3 })).toBe(FLOOR_HEIGHT_METERS + 2);
+    expect(ground).toHaveBeenCalledWith(-32, 6, 2, -3);
   });
 
   it('uses only the current walkable surface and smooths in metres, not in per-scene units', () => {

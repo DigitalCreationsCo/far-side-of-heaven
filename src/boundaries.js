@@ -18,9 +18,27 @@ export function validateWorldBoundary(boundary) {
   const need = (condition, problem) => { if (!condition) problems.push(problem); };
   if (!boundary || typeof boundary !== 'object' || Array.isArray(boundary)) return ['boundary must be an object'];
   if (boundary.floor !== undefined) need(finite(boundary.floor), 'floor must be a finite level');
+  if (boundary.entryShapes !== undefined) {
+    need(Array.isArray(boundary.entryShapes) && boundary.entryShapes.every(entry => entry
+      && entry.shape && validateWorldBoundary({ shape: entry.shape }).length === 0
+      && entry.neighbors && typeof entry.neighbors === 'object' && !Array.isArray(entry.neighbors)
+      && Object.entries(entry.neighbors).every(([id, mode]) => id && ['in', 'both'].includes(mode))),
+    'entryShapes must specify a valid shape and neighbor modes in or both');
+  }
   if (boundary.impostorClip !== undefined) need(typeof boundary.impostorClip === 'boolean', 'impostorClip must be boolean');
   if (boundary.hardClip !== undefined) need(typeof boundary.hardClip === 'boolean', 'hardClip must be boolean');
   if (boundary.edgeFadeFraction !== undefined) need(finite(boundary.edgeFadeFraction) && boundary.edgeFadeFraction >= 0 && boundary.edgeFadeFraction <= 1, 'edgeFadeFraction must be a number between 0 and 1');
+  // Portal override values
+  if (boundary.portal !== undefined) {
+    need(typeof boundary.portal === 'object' && !Array.isArray(boundary.portal), 'portal must be an object');
+    if (boundary.portal && typeof boundary.portal === 'object') {
+      if (boundary.portal.impostorFadeSeconds !== undefined) need(finite(boundary.portal.impostorFadeSeconds) && boundary.portal.impostorFadeSeconds > 0, 'portal.impostorFadeSeconds must be a positive number');
+      if (boundary.portal.skyShiftSeconds !== undefined) need(finite(boundary.portal.skyShiftSeconds) && boundary.portal.skyShiftSeconds > 0, 'portal.skyShiftSeconds must be a positive number');
+      if (boundary.portal.minNeighborRangeMeters !== undefined) need(finite(boundary.portal.minNeighborRangeMeters) && boundary.portal.minNeighborRangeMeters >= 0, 'portal.minNeighborRangeMeters must be a non-negative number');
+      if (boundary.portal.edgeFadeFraction !== undefined) need(finite(boundary.portal.edgeFadeFraction) && boundary.portal.edgeFadeFraction >= 0 && boundary.portal.edgeFadeFraction <= 1, 'portal.edgeFadeFraction must be a number between 0 and 1');
+      if (boundary.portal.revealSeconds !== undefined) need(finite(boundary.portal.revealSeconds) && boundary.portal.revealSeconds > 0, 'portal.revealSeconds must be a positive number');
+    }
+  }
   if (boundary.materialShape !== undefined) {
     if (boundary.hardClip && boundary.materialShape !== 'unbounded') {
       problems.push('hardClip uses the traversal shape; do not declare a separate materialShape');
@@ -33,8 +51,19 @@ export function validateWorldBoundary(boundary) {
   }
   if (boundary.openings !== undefined) {
     need(Array.isArray(boundary.openings) && boundary.openings.every(opening =>
-      ['west', 'east', 'north', 'south'].includes(opening?.side) && pair(opening?.span) && opening.span[0] < opening.span[1]),
-    'openings must specify a side and an increasing span in plot metres');
+      ['west', 'east', 'north', 'south'].includes(opening?.side)
+      && (opening.span === undefined || (pair(opening.span) && opening.span[0] < opening.span[1]))),
+    'openings must specify a side and, if present, an increasing span in plot metres');
+  }
+  if (boundary.edgeHeights !== undefined) {
+    const heights = boundary.edgeHeights;
+    need(heights && typeof heights === 'object' && !Array.isArray(heights)
+      && Object.entries(heights).every(([side, value]) => ['west', 'east', 'north', 'south'].includes(side)
+        && (finite(value) || (value && typeof value === 'object' && !Array.isArray(value)
+          && (value.default === undefined || finite(value.default))
+          && (value.neighbors === undefined || (value.neighbors && typeof value.neighbors === 'object'
+            && !Array.isArray(value.neighbors) && Object.values(value.neighbors).every(finite)))))),
+    'edgeHeights must map sides to metre offsets or { default, neighbors } offsets');
   }
   if (boundary.plot !== undefined) {
     need(boundary.plot && typeof boundary.plot === 'object' && !Array.isArray(boundary.plot), 'plot must be an object');
@@ -263,6 +292,17 @@ export function createBoundaryPlot(boundary, manifest, {
   for (const [side, distance] of Object.entries(edges)) {
     if (!positive(distance)) throw new Error(`[boundaries] ${side} edge distance must be positive`);
   }
+  const entryShapes = (boundary.entryShapes ?? []).map(entry => {
+    const entryShape = normalizeBoundaryShape(entry.shape);
+    if (!shapeContains(entryShape, frame.center[0], frame.center[1], epsilon))
+      throw new Error('[boundaries] plot.center must lie inside each entry shape');
+    const entryEdges = centerEdgeDistances(entryShape, frame, epsilon);
+    if (Object.values(entryEdges).some(distance => !positive(distance)))
+      throw new Error('[boundaries] entry shape edge distances must be positive');
+    if (Object.keys(edges).some(side => entryEdges[side] > edges[side] + epsilon))
+      throw new Error('[boundaries] entry shape must lie within the outer boundary along each plot axis');
+    return { edges: entryEdges, neighbors: { ...entry.neighbors } };
+  });
   return {
     shape, frame, edges, bands: fadeBandsOf(edges, edgeFadeFraction), floor: boundary.floor ?? 0,
     edgeFadeFraction, // Store for use in transitions
@@ -272,6 +312,9 @@ export function createBoundaryPlot(boundary, manifest, {
         ? null
         : normalizeBoundaryShape(boundary.materialShape ?? shape),
     hardClip: boundary.hardClip === true, impostorClip: boundary.impostorClip === true, openings: boundary.openings,
+    portal: boundary.portal ? { ...boundary.portal } : undefined,
+    edgeHeights: boundary.edgeHeights,
+    entryShapes,
     distancesAt: (x, z) => edgeDistancesAt(shape, frame, x, z, epsilon),
   };
 }
@@ -279,7 +322,7 @@ export function createBoundaryPlot(boundary, manifest, {
 /** A border without authored openings is open everywhere; an empty list seals all sides. */
 export function seamIsOpen(plot, side, transverse) {
   return !plot?.openings || plot.openings.some(opening =>
-    opening.side === side && transverse >= opening.span[0] && transverse <= opening.span[1]);
+    opening.side === side && (!opening.span || (transverse >= opening.span[0] && transverse <= opening.span[1])));
 }
 
 /** Only unrestricted borders can pair their entire lengths; authored gates stay in metres. */

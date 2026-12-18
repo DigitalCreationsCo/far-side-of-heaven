@@ -3,6 +3,7 @@
 // sky/backdrop pixels crossfade separately on a timed border crossing.
 import * as THREE from '../vendor/three/three.module.js';
 import { CONFIG } from './config.js';
+import { UNDERWATER_FRAGMENT_SHADER, underwaterOptics } from './water-visuals.js';
 
 export const COMPOSITOR_HAZE_COLOR = Object.freeze([...CONFIG.compositor.hazeColor]);
 export const COMPOSITOR_COVERAGE_INSIDE_THRESHOLD = CONFIG.compositor.coverageInsideThreshold;
@@ -288,6 +289,57 @@ export function createCompositor(renderer, config = CONFIG.compositor) {
     uniforms: { sourceMap: { value: null } }, vertexShader, depthTest: false, depthWrite: false, toneMapped: false,
     fragmentShader: 'varying vec2 vUv; uniform sampler2D sourceMap; void main() { gl_FragColor = vec4(texture2D(sourceMap, vUv).rgb, 1.0); }',
   });
+  const underwater = new THREE.ShaderMaterial({
+    uniforms: {
+      depth: { value: 0 }, time: { value: 0 }, pitch: { value: 0 }, heading: { value: 0 },
+      cameraXZ: { value: new THREE.Vector2() }, halfFrustum: { value: new THREE.Vector2() },
+      waterColor: { value: new THREE.Vector3() }, lightColor: { value: new THREE.Vector3() },
+      sunDirection: { value: new THREE.Vector3() }, bedColor: { value: new THREE.Vector3() },
+      extinction: { value: 0.12 }, illumination: { value: 1 },
+      volumeSteps: { value: 10 }, particleSteps: { value: 24 },
+      surfaceMap: { value: textureEmpty }, hasSurfaceMap: { value: 0 }, hasCausticMap: { value: 0 },
+    },
+    vertexShader, fragmentShader: UNDERWATER_FRAGMENT_SHADER,
+    depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
+  });
+  function drawUnderwater(depth, time, pitch, {
+    worldId, heading = 0, x = 0, z = 0, fov = COMPOSITOR_DEFAULT_FOV, aspect = 1,
+    quality = 'high', optics = {},
+  } = {}) {
+    if (depth <= 0) return;
+    const profile = underwaterOptics(worldId);
+    const u = underwater.uniforms;
+    u.depth.value = depth;
+    u.time.value = time;
+    u.pitch.value = pitch;
+    u.heading.value = heading;
+    u.cameraXZ.value.set(x, z);
+    const half = Math.tan(fov * Math.PI / 360);
+    u.halfFrustum.value.set(half * aspect, half);
+    u.waterColor.value.fromArray(profile.waterColor);
+    u.lightColor.value.fromArray(profile.lightColor);
+    u.sunDirection.value.fromArray(profile.sunDirection);
+    if (optics.sunDirection) u.sunDirection.value.copy(optics.sunDirection);
+    u.bedColor.value.fromArray(profile.bedColor);
+    u.extinction.value = profile.extinction;
+    u.illumination.value = optics.illumination ?? profile.illumination;
+    u.volumeSteps.value = quality === 'high' ? 12 : quality === 'balanced' ? 8 : 5;
+    u.particleSteps.value = quality === 'critical' ? 12 : quality === 'low' ? 18 : 24;
+    u.surfaceMap.value = optics.surfaceMap ?? textureEmpty;
+    u.hasSurfaceMap.value = optics.surfaceMap ? 1 : 0;
+    u.hasCausticMap.value = optics.surfaceMap && optics.causticMap ? 1 : 0;
+    quad.material = underwater;
+    const previous = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+    } finally {
+      renderer.autoClear = previous;
+      // The adapter owns this texture. Do not retain it when travelling to another world.
+      u.surfaceMap.value = textureEmpty;
+    }
+  }
   function syncSettings(nextSettings = settings) {
     settings = nextSettings ?? settings;
     const nextHaze = settings.hazeColor ?? COMPOSITOR_HAZE_COLOR;
@@ -374,10 +426,11 @@ export function createCompositor(renderer, config = CONFIG.compositor) {
   }
 
   function dispose() {
-    copy.dispose(); pair.dispose(); material.dispose(); quad.geometry.dispose(); textureEmpty.dispose(); textureCoverageOpaque.dispose();
+    underwater.dispose(); copy.dispose(); pair.dispose(); material.dispose(); quad.geometry.dispose(); textureEmpty.dispose(); textureCoverageOpaque.dispose();
   }
   return {
     draw,
+    drawUnderwater,
     snapshot,
     dispose,
     uniforms,

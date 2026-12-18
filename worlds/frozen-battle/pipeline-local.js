@@ -53,9 +53,7 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
     VH = Math.max(2, Math.round(H * 0.66));
     volRT = rt(VW, VH);
     hdrRT = rt(W, H);
-    // The interactive path normally accumulates one sample; half-float precision is sufficient for
-    // HDR bloom and saves several megabytes of framebuffer memory at high quality.
-    accumRT = rt(W, H, { type: THREE.HalfFloatType });
+    // The held view uses one sample. Allocate accumulation only for multi-sample film renders.
     mips = [];
     for (let i = 1; i <= 7; i++) mips.push(rt(Math.max(2, W >> i), Math.max(2, H >> i)));
     streakA = rt(Math.max(2, W >> 2), Math.max(2, H >> 2));
@@ -176,7 +174,7 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
       gl_FragColor = vec4(c + g * 0.018 * (1.0 - c * 0.6), 1.0);
     }`,
   {
-    tH: { value: accumRT.texture }, tB: { value: mips[0].texture }, tK: { value: streakB.texture },
+    tH: { value: hdrRT.texture }, tB: { value: mips[0].texture }, tK: { value: streakB.texture },
     uExposure: { value: 1 }, uBloom: { value: 0.6 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(W, H) },
   });
 
@@ -187,7 +185,7 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
     combine.uniforms.tA.value = aoRT.texture;
     combine.uniforms.tV.value = volRT.texture;
     add.uniforms.t.value = hdrRT.texture;
-    grade.uniforms.tH.value = accumRT.texture;
+    grade.uniforms.tH.value = hdrRT.texture;
     grade.uniforms.tB.value = mips[0].texture;
     grade.uniforms.tK.value = streakB.texture;
     grade.uniforms.uRes.value.set(W, H);
@@ -215,9 +213,12 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
 
   // view(i, u) -> { pos, aim, fov, roll, focus, aperture } after posing the world for shutter position u
   function render(world, view, { samples = 1, time = 0, look, aoSamples = 14, volumeSteps = 40 } = {}) {
-    renderer.setRenderTarget(accumRT);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear();
+    if (samples > 1) {
+      accumRT ??= rt(W, H);
+      renderer.setRenderTarget(accumRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+    }
     let exposure = 1, bloom = 0.6;
     for (let i = 0; i < samples; i++) {
       const k = i + 1;
@@ -286,11 +287,15 @@ export function createFrozenPipeline(renderer, initialWidth, initialHeight, { ms
         renderer.setRenderTarget(hdrRT);
         renderer.render(world.fx, camera);
       }
-      add.uniforms.w.value = 1 / samples;
-      run(add, accumRT);
+      if (samples > 1) {
+        add.uniforms.w.value = 1 / samples;
+        run(add, accumRT);
+      }
     }
 
-    let src = accumRT;
+    // Both inputs to the HDR pass are nonnegative radiance, including additive FX.
+    let src = samples === 1 ? hdrRT : accumRT;
+    grade.uniforms.tH.value = src.texture;
     mips.forEach((m, i) => {
       down.uniforms.t.value = src.texture;
       down.uniforms.px.value.set(1 / src.width, 1 / src.height);

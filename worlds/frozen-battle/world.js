@@ -1,3 +1,5 @@
+import { specializeFire } from './fire-sampling.js';
+import { createBattleVisibility } from './visibility.js';
 import { indexRepeatedVertices } from '../../src/index-instances.js';
 // Frozen Battle by Zach Miller (millZach), MIT. upstream/film/src is the original procedural film
 // source, unmodified. This adapter keeps the battle clock essentially frozen and lets the player
@@ -7,7 +9,7 @@ import * as THREE from 'three';
 import { createCelestialCoverage } from '../../src/celestial-coverage.js';
 
 const OPENING_FILM_TIME = 16.5;
-const PLOT_CENTER = [0, 0], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 220;
+const PLOT_CENTER = [0, 0], PLOT_YAW = 0.6837093116343711, PLOT_RADIUS = 420;
 
 // Space is unbounded upstream. This circle is the adapter's human-scale plot around the opening
 // camera inside the frozen wreck; ships and fire intentionally continue far beyond it.
@@ -15,8 +17,6 @@ export const boundary = {
   floor: 1,
   plot: { center: PLOT_CENTER, yaw: PLOT_YAW },
   shape: { type: 'circle', center: PLOT_CENTER, radius: PLOT_RADIUS },
-  // The walkable cell is not a material closure: entire ships and celestial bodies
-  // have authored depth outside this human-scale circle.
   materialShape: 'unbounded',
 };
 
@@ -79,6 +79,26 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   world.focus.center.set(0, 0, 0);
   world.focus.radius = 170;
   world.update(T_FREEZE);
+  // The held instant never activates unused gun lamps. Keep every light with nonzero energy.
+  for (const light of world.scene.children) {
+    if (light.isPointLight && light.intensity === 0) light.visible = false;
+  }
+  // Run the expensive planet/ring shader only at samples left open by opaque hulls.
+  // The sky has no depth writes and still precedes all transparent glows.
+  const skyMesh = world.sky.mesh;
+  skyMesh.renderOrder = 1000;
+  skyMesh.material.depthTest = true;
+  skyMesh.material.depthFunc = THREE.EqualDepth;
+  skyMesh.material.vertexShader = `
+    varying vec3 vD;
+    void main() {
+      vD = position;
+      vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+      gl_Position = clip.xyww;
+    }`;
+  skyMesh.material.needsUpdate = true;
+  specializeFire(world.fire.booms);
+  for (const boom of world.fire.booms) boom.mesh.frustumCulled = true;
 
   // Offline film construction emits thousands of small mesh/instanced buckets. The held instant is
   // static, so bake ordinary ship/fleet transforms once and collapse exact geometry/material matches.
@@ -119,6 +139,12 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   let liveTier = constructionTier;
   let shadowsFrozen = false;
   let cachedView;
+  const visibility = createBattleVisibility(staticBatch.group, world.debris.group, T_FREEZE);
+  world.scene.onBeforeRender = (r, scene, drawCamera) => {
+    // Offscreen casters still matter whenever the sun map is rebuilt.
+    visibility.select(drawCamera, r.shadowMap.autoUpdate || r.shadowMap.needsUpdate);
+  };
+  world.scene.onAfterRender = visibility.restoreCounts;
 
   function hostView() {
     camera.getWorldDirection(forward);
@@ -144,6 +170,7 @@ export async function create({ renderer, camera, breathe, disposeScene, followCa
   });
   return {
     scene: world.scene,
+    colorOnlyOutput: true,
     coverageDepthPass: world.scene,
     coverageScene: world.scene,
     staticCoverage: true,

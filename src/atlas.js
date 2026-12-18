@@ -8,6 +8,7 @@ import { CONFIG } from './config.js';
 
 export const BAND_METERS = CONFIG.portal.bandMeters;          // generic atlas default; the host supplies its padded edge width
 export const EYE_HEIGHT_METERS = CONFIG.position.eyeHeightMeters;   // the player's eye height in every world
+export const FLOOR_HEIGHT_METERS = 64;
 export const BAND_MAX_FRACTION = CONFIG.portal.bandMaxFraction;         // a band never covers more than this share of a world's half size
 
 /** Deterministic 32-bit hash of a cell. Negative coordinates are ordinary cells. */
@@ -44,6 +45,18 @@ export const bandMetersOf = (halfSize, {
   bandMeters = CONFIG.portal.bandMeters,
   bandMaxFraction = CONFIG.portal.bandMaxFraction,
 } = {}) => Math.min(bandMeters, halfSize * bandMaxFraction);
+
+/** Resolve each reversible entry edge against the actual neighbouring world. */
+export function plotForNeighbors(plot, neighbors) {
+  if (!plot?.entryShapes?.length) return plot;
+  const edges = { ...plot.edges };
+  for (const side of ['west', 'east', 'north', 'south']) {
+    const entry = plot.entryShapes.find(item => item.neighbors[neighbors[side]] === 'both');
+    if (entry) edges[side] = entry.edges[side];
+  }
+  return { ...plot, edges, bands: Object.fromEntries(Object.entries(edges)
+    .map(([side, distance]) => [side, distance * plot.edgeFadeFraction])) };
+}
 
 /**
  * Assigns a world to every cell of an infinite grid.
@@ -93,7 +106,7 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
   // Biome matching is deterministic but expensive. Keep a bounded working set
   // for the repeated movement, streaming and camera lookups in each frame.
   const matched = new Map();
-  function worldAt(i, j) {
+  function baseWorldAt(i, j) {
     if (((i + j) & 1) === 0) return drawRandom(i, j);
     const key = `${i},${j}`;
     if (!matched.has(key)) {
@@ -101,6 +114,22 @@ export function createAtlas(worlds, { matching = 'similar', seed = 0, start = nu
       matched.set(key, drawMatched(i, j));
     }
     return matched.get(key);
+  }
+  const placed = new Map();
+  function worldAt(i, j) {
+    const world = baseWorldAt(i, j);
+    if (!world.plot?.entryShapes?.length) return world;
+    const key = `${i},${j}`;
+    if (placed.has(key)) return placed.get(key);
+    const neighbors = {};
+    for (const [side, di, dj] of [['west', -1, 0], ['east', 1, 0], ['north', 0, -1], ['south', 0, 1]]) {
+      neighbors[side] = baseWorldAt(i + di, j + dj).id;
+    }
+    const plot = plotForNeighbors(world.plot, neighbors);
+    const result = { ...world, plot };
+    if (placed.size >= 128) placed.delete(placed.keys().next().value);
+    placed.set(key, result);
+    return result;
   }
   return { worldAt, worlds: worldsSorted, matching };
 }
@@ -177,10 +206,17 @@ export function advance(position, stepXMeters, stepZMeters, plotAt, placement) {
 }
 
 /** Local, per-cell translations retained while a cell can contribute to the view. */
-export function createCellPlacement(plotAt) {
+export function createCellPlacement(plotAt, { worldIdAt } = {}) {
   const key = (i, j) => `${i},${j}`;
   const origins = new Map();
   let current;
+
+  function edgeHeight(plot, side, neighborId, leaving = false) {
+    const value = plot?.edgeHeights?.[side];
+    if (leaving && plot?.entryShapes?.some(entry => entry.neighbors[neighborId] === 'in'))
+      return typeof value === 'number' ? value : value?.default;
+    return typeof value === 'number' ? value : value?.neighbors?.[neighborId] ?? value?.default;
+  }
 
   function originAt(position, i, j) {
     const cell = key(i, j);
@@ -190,11 +226,31 @@ export function createCellPlacement(plotAt) {
     const camera = metersFromNormalised(position.u, position.v, source);
     const local = metersInCell(position, i, j, plotAt);
     const di = i - position.i, dj = j - position.j;
+    if (Math.abs(di) + Math.abs(dj) === 1) {
+      const side = di ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
+      const entry = destination?.entryShapes?.find(item => item.neighbors[worldIdAt?.(position.i, position.j)] === 'in');
+      if (entry) {
+        const axis = di ? 'x' : 'z';
+        local[axis] += (di || dj) * (edgesOf(destination)[side] - entry.edges[side]);
+      }
+    }
     if (Math.abs(di) + Math.abs(dj) === 1 && usesFullEdge(source, destination)) {
       const axis = di ? 'z' : 'x';
       local[axis] = mapAlongEdge(camera[axis], Boolean(di), edgesOf(source), edgesOf(destination));
     }
-    return { x: current.origin.x + camera.x - local.x, z: current.origin.z + camera.z - local.z };
+    let y = current.origin.y ?? 0;
+    if (Math.abs(di) + Math.abs(dj) === 1) {
+      const fromSide = di ? (di > 0 ? 'east' : 'west') : (dj > 0 ? 'south' : 'north');
+      const toSide = di ? (di > 0 ? 'west' : 'east') : (dj > 0 ? 'north' : 'south');
+      const fromHeight = edgeHeight(source, fromSide, worldIdAt?.(i, j), true);
+      const toHeight = edgeHeight(destination, toSide, worldIdAt?.(position.i, position.j));
+      if (fromHeight !== undefined || toHeight !== undefined) {
+        y += (source?.floor ?? 0) * FLOOR_HEIGHT_METERS
+          - (destination?.floor ?? 0) * FLOOR_HEIGHT_METERS
+          + (fromHeight ?? 0) - (toHeight ?? 0);
+      }
+    }
+    return { x: current.origin.x + camera.x - local.x, z: current.origin.z + camera.z - local.z, y };
   }
 
   function enter(position) {
@@ -202,7 +258,7 @@ export function createCellPlacement(plotAt) {
     if (current?.key === cell) return;
     const origin = origins.get(cell);
     if (!origin) origins.clear(); // A spawn or debug teleport has no adjoining placement.
-    current = { key: cell, origin: origin ?? { x: 0, z: 0 } };
+    current = { key: cell, origin: origin ?? { x: 0, y: 0, z: 0 } };
     origins.set(cell, current.origin);
   }
 
@@ -220,7 +276,7 @@ export function createCellPlacement(plotAt) {
     // Rebase together; long walks cannot accumulate large camera coordinates.
     const { x, z } = current.origin;
     if (x || z) {
-      for (const [cell, origin] of origins) origins.set(cell, { x: origin.x - x, z: origin.z - z });
+      for (const [cell, origin] of origins) origins.set(cell, { ...origin, x: origin.x - x, z: origin.z - z });
       current.origin = origins.get(current.key);
     }
   }
@@ -233,7 +289,12 @@ export function createCellPlacement(plotAt) {
     return { x: to.x - from.x + b.x - a.x, z: to.z - from.z + b.z - a.z };
   }
 
-  return { enter, project, retain, delta };
+  function height(position, i, j) {
+    if (current?.key !== key(position.i, position.j)) enter(position);
+    return originAt(position, i, j).y ?? 0;
+  }
+
+  return { enter, project, retain, delta, height };
 }
 
 /**

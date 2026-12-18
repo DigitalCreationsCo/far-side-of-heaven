@@ -15,7 +15,7 @@ function fakeRenderer(calls) {
     render(scene, camera) {
       if (renderer.throwOnCoverage && scene.overrideMaterial) throw new Error('synthetic coverage failure');
       calls.push({
-        type: 'render', scene, camera, override: scene.overrideMaterial ?? null,
+        type: 'render', scene, camera, override: scene.overrideMaterial ?? null, fog: scene.fog,
         planes: [...(renderer.clippingPlanes ?? [])], target: renderer.target,
         visibility: new Map((renderer.visibilityProbe ?? []).map(object => [object, object.visible])),
         depthInput: scene.children[0]?.material?.uniforms?.sourceDepth?.value,
@@ -475,8 +475,12 @@ describe('coverage mask capture', () => {
 it('isolates the miniature camera, readback and target from the live view', async () => {
   const scene = new THREE.Scene();
   const background = scene.background = new THREE.Color(0xff0000);
+  const fog = scene.fog = new THREE.FogExp2(0x101827, .01);
+  const sky = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ side: THREE.BackSide }));
+  scene.add(sky);
   const plot = createBoundaryPlot({ shape: { type: 'rect', center: [0, 0], width: 20, depth: 10 } }, {});
   const { host, renderer, world, calls } = await hostWithScene({ scene, plot });
+  renderer.visibilityProbe = [sky];
   host.draw(world, pose, frame);
   host.releaseRenderer();
   const live = world.outputs[0];
@@ -490,6 +494,10 @@ it('isolates the miniature camera, readback and target from the live view', asyn
   expect(disposed).toBe(true);
   expect(renderer.target).toBeNull();
   expect(scene.background).toBe(background);
+  expect(scene.fog).toBe(fog);
+  expect(sky.visible).toBe(true);
+  expect(calls.at(-1).fog).toBeNull();
+  expect(calls.at(-1).visibility.get(sky)).toBe(false);
   expect(calls.at(-1).camera.isOrthographicCamera).toBe(true);
   expect(world.outputs[0]).toBe(live);
   expect(world.camera.position.y).toBe(pose.y);
@@ -504,6 +512,7 @@ describe('private colour depth reuse', () => {
     const backdrop = new THREE.Scene();
     const plot = createBoundaryPlot({ shape: { type: 'rect', center: [0, 0], width: 30, depth: 80 } }, {});
     const { host, world, calls } = await hostWithScene({ scene, plot, instanceExtra: {
+      colorOnlyOutput: true,
       coverageDepthPass: scene,
       coverageBackdrops: [{ scene: backdrop }],
       frame({ renderer, camera }) {
@@ -517,6 +526,8 @@ describe('private colour depth reuse', () => {
     calls.length = 0;
     host.draw(world, pose, frame);
     const renders = calls.filter(c => c.type === 'render');
+    expect(world.outputs[0].depthBuffer).toBe(false);
+    expect(target.depthBuffer).toBe(true);
     expect(renders.at(-2).scene).toBe(backdrop);
     expect(renders.at(-1).depthInput).toBe(target.depthTexture);
     expect(renders.at(-1).planeCount).toBe(4);

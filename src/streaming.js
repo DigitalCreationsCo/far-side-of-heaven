@@ -34,8 +34,10 @@ export function preloadDepths(manifest, {
   const edges = edgesOf(plot), bands = bandsOf(plot);
   const depths = {};
   for (const side of ['west', 'east', 'north', 'south']) {
-    const revealDepth = neighborRangeMeters(plot, ...directions[side], portalConfig);
-    depths[side] = Math.max(bands[side], Math.min(revealDepth + preloadLeadMeters, edges[side] * preloadEdgeFraction));
+    const revealDepth = neighborRangeMeters(plot, ...directions[side], { ...portalConfig, ...plot.portal,
+      edgeFadeFraction: plot.portal?.edgeFadeFraction ?? plot.edgeFadeFraction ?? portalConfig.edgeFadeFraction });
+    depths[side] = Math.max(bands[side], plot.portal ? revealDepth : 0,
+      Math.min(revealDepth + preloadLeadMeters, edges[side] * preloadEdgeFraction));
   }
   return depths;
 }
@@ -52,7 +54,8 @@ export function assetPrefetchDepths(manifest, {
   const edges = edgesOf(plot), preload = preloadDepths(manifest, { preloadLeadMeters, preloadEdgeFraction, portalConfig });
   const depths = {};
   for (const side of ['west', 'east', 'north', 'south']) {
-    const revealDepth = neighborRangeMeters(plot, ...directions[side], portalConfig);
+    const revealDepth = neighborRangeMeters(plot, ...directions[side], { ...portalConfig, ...plot.portal,
+      edgeFadeFraction: plot.portal?.edgeFadeFraction ?? plot.edgeFadeFraction ?? portalConfig.edgeFadeFraction });
     depths[side] = Math.max(preload[side], Math.min(revealDepth + assetPrefetchLeadMeters, edges[side] * assetPrefetchEdgeFraction));
   }
   return depths;

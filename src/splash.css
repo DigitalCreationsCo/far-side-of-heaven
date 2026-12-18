@@ -1,0 +1,119 @@
+:root {
+  --travel-field: radial-gradient(ellipse at 28% 66%, #dceef2 0%, transparent 62%),
+    radial-gradient(ellipse at 85% 68%, #f7eee8 0%, transparent 58%), #f8fafc;
+  --splash-wash: radial-gradient(ellipse at 22% 64%, #dcecf1 0%, transparent 57%),
+    radial-gradient(ellipse at 74% 28%, #e6e2ec 0%, transparent 58%),
+    radial-gradient(ellipse at 83% 82%, #f8f0eb 0%, transparent 55%);
+}
+
+:root[data-theme="dark"] {
+  --travel-field: radial-gradient(ellipse at 50% 84%, #203d49 0%, #101a25 40%, transparent 76%), #0a0c10;
+  --splash-wash: radial-gradient(ellipse at 48% 78%, #365f6b 0%, transparent 55%),
+    radial-gradient(ellipse at 80% 63%, #34454e 0%, transparent 54%),
+    radial-gradient(ellipse at 25% 32%, #142536 0%, transparent 66%);
+}
+
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: var(--travel-field);
+  pointer-events: none;
+  isolation: isolate;
+}
+
+#splash::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  z-index: -2;
+  background: var(--splash-wash);
+  opacity: .7;
+  animation: drift 12s ease-in-out infinite alternate;
+}
+
+#splash::after {
+  content: '';
+  position: absolute;
+  inset: 79% -25% -15%;
+  z-index: -1;
+  transform-origin: 50% 0;
+  transform: perspective(240px) rotateX(58deg);
+  background-image:
+    linear-gradient(to right, var(--line-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line-color) 1px, transparent 1px);
+  background-size: 90px 52px;
+  mask-image: linear-gradient(transparent, black 24%, black);
+  opacity: .65;
+}
+
+#splash canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  mix-blend-mode: screen;
+  mask-image: linear-gradient(transparent 25%, black 67%);
+  mask-size: 100% 300%;
+  mask-position: 0 var(--build, 0%);
+  transition: mask-position .55s linear, opacity .55s var(--motion);
+}
+
+:root[data-theme="light"] #splash canvas {
+  filter: invert(1);
+  mix-blend-mode: multiply;
+}
+
+#splash.building canvas { opacity: .25 }
+
+#splash .splash-title {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  font-size: clamp(26px, 3.2vw, 46px);
+  line-height: 1.1;
+  font-weight: 400;
+  letter-spacing: -.025em;
+}
+
+.splash-progress {
+  width: clamp(156px, 17vw, 240px);
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  overflow: hidden;
+}
+
+.splash-progress::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left;
+  transform: scaleX(var(--progress, .06));
+  transition: transform .4s var(--motion);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+#splash.leaving {
+  animation: clear-fog .5s var(--motion) forwards;
+}
+
+@keyframes drift {
+  from { transform: translate(-5%, -3%); }
+  to { transform: translate(5%, 3%); }
+}
+
+@keyframes clear-fog { to { opacity: 0 } }
+
+@media (prefers-reduced-motion: reduce) {
+  #splash canvas { display: none; }
+  #splash.leaving, #splash::before { animation: none; }
+}

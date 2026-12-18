@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { advance, createAtlas, createCellPlacement, metersInCell, toWorldFrame } from '../src/atlas.js';
+import { advance, createAtlas, createCellPlacement, metersInCell, plotForNeighbors, toWorldFrame } from '../src/atlas.js';
 import { createBoundaryPlot, distanceToPlot, shapeContains, validateWorldBoundary } from '../src/boundaries.js';
 import { createPortalTransition, neighborRangeMeters } from '../src/transitions.js';
 import { selectRenderLayers } from '../src/performance.js';
@@ -11,6 +11,36 @@ import lanternfallManifest from '../worlds/lanternfall/world.json';
 import { boundary as seijakuBoundary, create as createSeijaku } from '../worlds/seijaku/world.js';
 import { boundary as vesperaBoundary } from '../worlds/vespera/world.js';
 import vesperaManifest from '../worlds/vespera/world.json';
+import { boundary as freeblockBoundary } from '../worlds/freeblock/world.js';
+import freeblockManifest from '../worlds/freeblock/world.json';
+import { boundary as canopyBoundary } from '../worlds/canopy-passage/world.js';
+import canopyManifest from '../worlds/canopy-passage/world.json';
+import { boundary as narrowsBoundary } from '../worlds/the-narrows/world.js';
+import narrowsManifest from '../worlds/the-narrows/world.json';
+
+describe('FreeBlock orbital impostors', () => {
+  it.each([
+    ['lanternfall', lanternfallBoundary, lanternfallManifest],
+    ['frozen-battle', frozenBoundary, frozenManifest],
+  ])('selects %s from the nearest seam despite a much smaller adjacent FreeBlock', (id, boundary, manifest) => {
+    const freeblock = { ...freeblockManifest, id: 'freeblock', plot: createBoundaryPlot(freeblockBoundary, freeblockManifest) };
+    const orbital = { ...manifest, id, plot: createBoundaryPlot(boundary, manifest) };
+    const atlas = createAtlas([freeblock, orbital], { start: freeblock.id });
+    const portal = createPortalTransition((i, j) => atlas.worldAt(i, j).plot);
+    const position = { i: 0, j: 0, u: 0, v: 0.72 };
+    expect(atlas.worldAt(0, 1).id).toBe(id);
+    expect(atlas.worldAt(1, 0).id).toBe(freeblock.id);
+    const { blend } = portal(position, 0);
+    for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const layers = selectRenderLayers(blend.slots, position, { heading });
+      expect(layers).toHaveLength(2);
+      expect(layers.find(slot => slot.i === 0 && slot.j === 1)).toMatchObject({ active: true });
+    }
+    const east = { ...position, u: 0.9, v: 0 };
+    const eastLayers = selectRenderLayers(portal(east, 260).blend.slots, east);
+    expect(eastLayers.find(slot => slot.i === 1 && slot.j === 0)).toMatchObject({ active: true });
+  });
+});
 
 describe('Frozen Battle → Lanternfall', () => {
   const frozen = createBoundaryPlot(frozenBoundary, frozenManifest);
@@ -28,15 +58,15 @@ describe('Frozen Battle → Lanternfall', () => {
     expect(lantern.edges.east).toBeCloseTo(300);
   });
 
-  it.each([[1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2], [0, 1, Math.PI], [0, -1, 0]])(
-    'reveals the aligned orbital neighbour at the correct metric distance (%i, %i)', (di, dj, heading) => {
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])(
+    'reveals the orbital neighbour at the correct metric distance (%i, %i)', (di, dj) => {
       const portal = createPortalTransition(plotAt);
       expect(neighborRangeMeters(frozen, di, dj)).toBeCloseTo(44);
       const outside = { i: 0, j: 0, u: di * 0.79, v: dj * 0.79 };
       const inside = { i: 0, j: 0, u: di * 0.81, v: dj * 0.81 };
       expect(portal(outside, 0).blend.slots).toHaveLength(1);
       const enter = portal(inside, 10);
-      const layers = selectRenderLayers(enter.blend.slots, inside, { heading });
+      const layers = selectRenderLayers(enter.blend.slots, inside);
       expect(layers[1]).toMatchObject({ i: di, j: dj, active: true, weight: 0 });
       expect(portal(inside, 260).blend.slots[1].weight).toBe(1);
       const crossing = advance({ ...inside, u: di, v: dj }, di, dj, plotAt);
@@ -45,6 +75,34 @@ describe('Frozen Battle → Lanternfall', () => {
       expect(neighborRangeMeters(lantern, -di, -dj)).toBeCloseTo(60);
     },
   );
+
+  it.each([
+    ['canopy-passage', canopyBoundary, canopyManifest, true],
+    ['the-narrows', narrowsBoundary, narrowsManifest, false],
+  ])('uses the %s approach with the intended one-way or outer boundary', (id, boundary, manifest, inner) => {
+    const city = createBoundaryPlot(vesperaBoundary, vesperaManifest);
+    const source = { ...manifest, id, plot: createBoundaryPlot(boundary, manifest) };
+    const pairAt = i => i === 0 ? source.plot : plotForNeighbors(city, { west: id });
+    const placement = createCellPlacement(pairAt, { worldIdAt: i => i === 0 ? id : 'vespera' });
+    const start = { i: 0, j: 0, u: 1, v: 0 };
+    const preview = placement.project(start, 1, 0);
+    const expected = inner ? city.entryShapes[0].edges.west : city.edges.west;
+    expect(preview.x).toBeCloseTo(-expected);
+    const expectedHeight = inner ? 0 : narrowsBoundary.floor * 64 + 1.14 / .24;
+    expect(placement.height(start, 1, 0)).toBeCloseTo(expectedHeight);
+    const entered = advance(start, 1, 0, pairAt, placement);
+    expect(entered.i).toBe(1);
+    expect(placement.project(entered, 1, 0).x).toBeCloseTo(preview.x + 1);
+    const back = advance(entered, -2, 0, pairAt, placement);
+    expect(back.i).toBe(inner ? 1 : 0);
+    if (inner) {
+      placement.retain([{ i: 1, j: 0 }]);
+      const shore = { ...back, u: -.999, v: 0 };
+      const outward = advance(shore, -2, 0, pairAt, placement);
+      expect(outward.i).toBe(0);
+      expect(placement.height(outward, 0, 0)).toBeCloseTo(-1.14 / .24);
+    }
+  });
 });
 
 describe('Vespera shoreline plot', () => {
@@ -52,11 +110,58 @@ describe('Vespera shoreline plot', () => {
   const orbit = createBoundaryPlot(lanternfallBoundary, lanternfallManifest);
   const plotAt = (i, j) => i === 0 && j === 0 ? city : orbit;
 
-  it('contains the surveyed headlands without extending the north/south bounds into empty space', () => {
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])(
+    'shows the same central seam before crossing and on return from FreeBlock (%i, %i)', (di, dj) => {
+      const street = { ...freeblockManifest, id: 'freeblock', plot: createBoundaryPlot(freeblockBoundary, freeblockManifest) };
+      const side = di > 0 ? 'west' : di < 0 ? 'east' : dj > 0 ? 'north' : 'south';
+      const entry = plotForNeighbors(city, { [side]: 'freeblock' });
+      const pairAt = (i, j) => i === 0 && j === 0 ? street.plot : entry;
+      const placement = createCellPlacement(pairAt, { worldIdAt: (i, j) => i === 0 && j === 0 ? 'freeblock' : 'vespera' });
+      const start = { i: 0, j: 0, u: di, v: dj };
+      const projected = placement.project(start, di, dj);
+      const scene = toWorldFrame({ origin: city.frame.center, unitsPerMeter: city.frame.unitsPerMeter }, projected, 0);
+      expect(scene.x).toBeCloseTo(24 - di * (di > 0 ? 12 : 9.6));
+      expect(scene.z).toBeCloseTo(-8 - dj * 15);
+      const entered = advance(start, di, dj, pairAt, placement);
+      const after = placement.project(entered, di, dj);
+      expect(after.x - projected.x).toBeCloseTo(di);
+      expect(after.z - projected.z).toBeCloseTo(dj);
+      const back = advance(entered, -2 * di, -2 * dj, pairAt, placement);
+      expect(back).toMatchObject({ i: 0, j: 0 });
+      const returned = placement.project(back, di, dj);
+      expect(returned.x - projected.x).toBeCloseTo(-di);
+      expect(returned.z - projected.z).toBeCloseTo(-dj);
+    },
+  );
+
+  it('retains the surveyed headlands in its outer traversal and material envelopes', () => {
     for (const [x, z] of [[124.69, 34], [-120.35, 31], [51, -109.33], [6, 105.58]]) {
-      expect(shapeContains(city.shape, x, z), `${x},${z}`).toBe(true);
+      expect(shapeContains(city.materialShape, x, z), `${x},${z}`).toBe(true);
     }
-    expect(shapeContains(city.shape, 0, 110)).toBe(false);
+    expect(shapeContains(city.materialShape, 0, 110)).toBe(false);
+    expect(city.shape).toEqual(city.materialShape);
+  });
+
+  it('keeps the FreeBlock inner edge and Narrows outer edge in the same cell', () => {
+    const plot = plotForNeighbors(city, { west: 'freeblock', east: 'the-narrows', north: 'canopy-passage' });
+    expect(plot.edges.west).toBeCloseTo(city.entryShapes[0].edges.west);
+    expect(plot.edges.east).toBeCloseTo(city.edges.east);
+    expect(plot.edges.north).toBeCloseTo(city.edges.north);
+  });
+
+  it('resolves each actual atlas neighbour into its matching Vespera edge', () => {
+    const worlds = [
+      { ...vesperaManifest, id: 'vespera', plot: city },
+      { ...freeblockManifest, id: 'freeblock', plot: createBoundaryPlot(freeblockBoundary, freeblockManifest) },
+      { ...narrowsManifest, id: 'the-narrows', plot: createBoundaryPlot(narrowsBoundary, narrowsManifest) },
+    ];
+    const atlas = createAtlas(worlds, { start: 'vespera' });
+    const resolved = atlas.worldAt(0, 0).plot;
+    for (const [side, di, dj] of [['west', -1, 0], ['east', 1, 0], ['north', 0, -1], ['south', 0, 1]]) {
+      const neighbor = atlas.worldAt(di, dj).id;
+      expect(resolved.edges[side]).toBeCloseTo(neighbor === 'freeblock'
+        ? city.entryShapes[0].edges[side] : city.edges[side]);
+    }
   });
 
   it('spawns on the east promenade, not the structure over the central canal', () => {
@@ -64,7 +169,7 @@ describe('Vespera shoreline plot', () => {
     const sceneAt = position => toWorldFrame({
       origin: city.frame.center, unitsPerMeter: city.frame.unitsPerMeter,
     }, metersInCell(position, 0, 0, plotAt), 0);
-    expect(sceneAt(start)).toMatchObject({ x: 11, z: -8 });
+    expect(sceneAt(start)).toMatchObject({ x: 24, z: -8 });
     expect(sceneAt(advance(start, 0, -3, plotAt)).z).toBeCloseTo(-8.72);
   });
 
@@ -76,8 +181,8 @@ describe('Vespera shoreline plot', () => {
       expect(entered).toMatchObject({ i: di, j: dj });
       const back = advance(entered, -di * 1.01, -dj * 1.01, plotAt);
       expect(back).toMatchObject({ i: 0, j: 0 });
-      expect(back.u).toBeCloseTo(di, 4);
-      expect(back.v).toBeCloseTo(dj, 4);
+      expect(back.u).toBeCloseTo(di ? di * (1 - .01 / (di > 0 ? city.edges.east : city.edges.west)) : 0, 6);
+      expect(back.v).toBeCloseTo(dj ? dj * (1 - .01 / (dj > 0 ? city.edges.south : city.edges.north)) : 0, 6);
     },
   );
 
@@ -156,22 +261,23 @@ describe('Vespera shoreline plot', () => {
   );
 
   it('enters beyond the short edge without moving the preview or bouncing back to the seam', () => {
-    const placement = createCellPlacement(plotAt);
-    const portal = createPortalTransition(plotAt, placement);
+    const pairAt = plotAt;
+    const placement = createCellPlacement(pairAt);
+    const portal = createPortalTransition(pairAt, placement);
     const initial = { i: 0, j: 0, u: 1, v: 0.55 };
     portal(initial);
     const corner = { ...initial, v: 0.98 };
     portal(corner);
     const preview = placement.project(corner, 1, 0);
     expect(preview.z).toBeGreaterThan(orbit.edges.south);
-    const entered = advance(corner, 1, 0, plotAt, placement);
+    const entered = advance(corner, 1, 0, pairAt, placement);
     expect(entered.i).toBe(1);
     expect(entered.v * orbit.edges.south).toBeCloseTo(preview.z);
     portal(entered);
-    const inward = advance(entered, 0, -1, plotAt, placement);
+    const inward = advance(entered, 0, -1, pairAt, placement);
     expect(inward).toMatchObject({ i: 1, j: 0 });
     expect(inward.v * orbit.edges.south).toBeCloseTo(preview.z - 1);
-    const straight = advance(entered, 2, 1e-15, plotAt, placement);
+    const straight = advance(entered, 2, 1e-15, pairAt, placement);
     expect(straight).toMatchObject({ i: 1, j: 0 });
     expect(straight.v).toBeCloseTo(entered.v);
   });

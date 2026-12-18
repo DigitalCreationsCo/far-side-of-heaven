@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { advance, blendAt } from '../src/atlas.js';
+import { createBoundaryPlot } from '../src/boundaries.js';
 import { selectRenderLayers } from '../src/performance.js';
+import { createPortalTransition } from '../src/transitions.js';
 import {
   assetPrefetchDepths, createAssetPrefetchPlan, createStreamingPlan, plotRadius, prefetchDepth,
   prefetchDepths, TRANSITION_OUTER_FRACTION,
@@ -18,6 +20,12 @@ function mapWithPlot(plot, idPrefix = 'cell') {
 }
 
 describe('streaming prefetch boundaries', () => {
+  it('preloads at least as early as an overridden reveal range', () => {
+    const plot = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 250 },
+      portal: { minNeighborRangeMeters: 200 } }, {});
+    expect(prefetchDepths({ plot }).east).toBeGreaterThanOrEqual(200);
+    expect(assetPrefetchDepths({ plot }).east).toBeGreaterThanOrEqual(200);
+  });
   it('starts positional preload outside the visual fade band on every side', () => {
     const plot = { edges: { west: 10, east: 20, north: 30, south: 40 }, bands: { west: 2, east: 4, north: 6, south: 8 } };
     const depths = { west: 8, east: 16, north: 24, south: 32 };
@@ -87,19 +95,19 @@ describe('streaming prefetch boundaries', () => {
     expect(prefetch(crossed)).toEqual(['1,2']);
   });
 
-  it('keeps the looked-at neighbour resident over a stronger departure at a corner', () => {
+  it('keeps the nearest portal neighbour resident as the player moves around a corner', () => {
     const { atlas, plotAt } = mapWithPlot(10);
-    const departedCell = { i: 0, j: 0 };
     const position = { i: 1, j: 0, u: -0.87, v: 0.99 };
     const plan = createStreamingPlan(atlas, { maxResidentWorlds: 2 });
-    const sample = heading => {
-      const blend = blendAt(position, plotAt, undefined, departedCell, true);
-      const layers = selectRenderLayers(blend.slots, position, { heading });
-      const neighbor = layers.find(slot => slot.i !== position.i || slot.j !== position.j);
-      return plan(position, blend, neighbor);
+    const portal = createPortalTransition(plotAt);
+    const sample = (point, now) => {
+      const { blend } = portal(point, now);
+      const layers = selectRenderLayers(blend.slots, point);
+      const neighbor = layers.find(slot => slot.i !== point.i || slot.j !== point.j);
+      return plan(point, blend, neighbor);
     };
-    expect(sample(Math.PI / 2)).toEqual(['cell:1,0', 'cell:0,0']);
-    expect(sample(Math.PI)).toEqual(['cell:1,0', 'cell:1,1']);
+    expect(sample(position, 0)).toEqual(['cell:1,0', 'cell:1,1']);
+    expect(sample({ ...position, u: -0.99, v: 0.87 }, 260)).toEqual(['cell:1,0', 'cell:0,0']);
   });
 
   it('uses a broader byte-fetch ring before scene construction', () => {

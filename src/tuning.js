@@ -77,10 +77,9 @@ export const TUNING_DEFAULTS = {
     "debugMode": 0
   },
   "performance": {
-    "targetFps": 44,
+    "targetFps": 60,
     "maxRenderLayers": 2,
     "impostorOverscan": 1.2,
-    "layerAlignmentThreshold": 0.1,
     "viewBoundsHeadingRad": 0.055,
     "viewBoundsPitchRad": 0.055,
     "viewBoundsDistanceMeters": 0.65,

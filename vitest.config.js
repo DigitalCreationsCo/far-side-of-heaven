@@ -14,8 +14,9 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     coverage: {
       include: [
-        'src/atlas.js', 'src/boundaries.js', 'src/config.js', 'src/tuning.js', 'src/streaming.js', 'src/compositor.js', 'src/celestial-coverage.js', 'src/depth-coverage.js', 'src/transitions.js',
-        'src/index-instances.js', 'src/instance-clusters.js', 'src/local-lights.js', 'worlds/seijaku/shadow-batches.js', 'worlds/seijaku/architecture.js',
+        'src/gameplay.js', 'src/atlas.js', 'src/boundaries.js', 'src/config.js', 'src/tuning.js', 'src/streaming.js', 'src/compositor.js', 'src/celestial-coverage.js', 'src/depth-coverage.js', 'src/transitions.js',
+        'worlds/frozen-battle/visibility.js', 'worlds/frozen-battle/fire-sampling.js', 'worlds/frozen-battle/pipeline-local.js',
+        'worlds/lanternfall/formations.js', 'src/index-instances.js', 'src/instance-clusters.js', 'src/local-lights.js', 'worlds/seijaku/shadow-batches.js', 'worlds/seijaku/architecture.js',
         'src/assets.js', 'src/resources.js', 'src/warmup.js', 'src/ground.js',
         'src/worlds.js', 'src/shared-renderer.js', 'src/host-context.js', 'src/performance.js',
         'src/metrics.js', 'src/performance-hud.js', 'src/hud.js', 'src/player.js', 'scripts/check-worlds.mjs',

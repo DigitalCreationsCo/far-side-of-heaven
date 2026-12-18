@@ -73,7 +73,7 @@ describe('performance metrics', () => {
     const metrics = createPerformanceMetrics({ sampleCount: 3 });
     const renderer = fakeRenderer();
     for (const frameMs of [10, 20, 30, 40]) metrics.recordFrame({ frameMs, cpuMs: 1, renderer });
-    expect(metrics.snapshot({ renderer }).frame.avgMs).toBeCloseTo(30);
+    expect(metrics.snapshot({ renderer }).frame).toMatchObject({ avgMs: 30, overBudget: 3, samples: 3 });
     metrics.reset();
     expect(metrics.snapshot({ renderer }).frame.avgMs).toBe(0);
   });

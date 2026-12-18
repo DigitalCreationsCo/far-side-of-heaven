@@ -16,5 +16,8 @@
     "@vitest/coverage-v8": "^4.1.10",
     "jsdom": "^25.0.1",
     "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.3"
   }
 }

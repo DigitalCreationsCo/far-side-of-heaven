@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hashCell, random01, smoothstep, tagsOf, similarity, bandMetersOf, createAtlas, advance, metersInCell,
-  cellsNear, blendAt, toWorldFrame, validateWorldManifest, BAND_METERS, EYE_HEIGHT_METERS,
+  cellsNear, blendAt, toWorldFrame, validateWorldManifest, createCellPlacement, BAND_METERS, EYE_HEIGHT_METERS,
 } from '../src/atlas.js';
 import { createBoundaryPlot } from '../src/boundaries.js';
 
@@ -10,6 +10,25 @@ const worlds = [
   world('canopy', ['forest', 'water']), world('narrows', ['water', 'storm']), world('vespera', ['city', 'water']),
   world('lantern', ['space']), world('seijaku', ['house', 'garden']), world('sublevel', ['house', 'interior'], 10),
 ];
+
+describe('edge height placement', () => {
+  it('pins per-neighbor height alignment through crossing and reversal', () => {
+    const base = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 100 } }, {});
+    const road = createBoundaryPlot({ shape: { type: 'circle', center: [0, 0], radius: 100 },
+      edgeHeights: { west: { default: 30, neighbors: { lake: 60 } } } }, {});
+    const plotAt = i => i === 0 ? base : road;
+    const placement = createCellPlacement(plotAt, { worldIdAt: i => i === 0 ? 'lake' : 'road' });
+    const start = { i: 0, j: 0, u: 0.9, v: 0 };
+    placement.enter(start);
+    placement.project(start, 1, 0);
+    expect(placement.height(start, 1, 0)).toBe(-60);
+    const crossed = advance(start, 20, 0, plotAt, placement);
+    expect(placement.height(crossed, 1, 0)).toBe(-60);
+    expect(placement.height(crossed, 0, 0)).toBe(0);
+    const back = advance(crossed, -20, 0, plotAt, placement);
+    expect(placement.height(back, 0, 0)).toBe(0);
+  });
+});
 
 describe('hashing and easing', () => {
   it('is deterministic and spreads cells over 32 bits', () => {

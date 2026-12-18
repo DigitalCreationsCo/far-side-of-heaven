@@ -82,6 +82,22 @@ of the plot edge distance from the center). Set to a smaller value (e.g. 0.1) to
 closer to the edge, or a larger value (e.g. 0.4) to trigger them further away. The actual trigger distance
 is `max(30m, edgeFadeFraction × edgeDistance)`.
 
+### Portal overrides
+
+Optional `portal` object in the boundary allows per-world overrides of global portal transition values:
+
+```js
+portal: {
+  impostorFadeSeconds: 0.25,      // geometry/impostor fade duration (default 0.25)
+  skyShiftSeconds: 1.9,           // sky ownership transition duration (default 1.9)
+  minNeighborRangeMeters: 30,     // minimum distance to trigger neighbour discovery (default 30)
+  edgeFadeFraction: 0.2,          // fraction of edge distance for impostor trigger (default 0.2)
+  revealSeconds: 0.18,            // mist fade-in duration for newly loaded worlds (default 0.18)
+}
+```
+
+These override the corresponding values in `CONFIG.portal` and `src/tuning.js` for this specific world only. All fields are optional; omitted fields fall back to the global config.
+
 ### Rectangle
 
 ```js
@@ -142,11 +158,13 @@ edges, a strafe after placement can put the entry beyond the shorter footprint; 
 enters the correct cardinal cell without changing the view. Diagonal plots do not create separate
 movement portals.
 
-Vespera uses a rectangular envelope of its irregular shoreline rather than a circle around the
-canal. The envelope includes the headlands without padding the north and south ends to match the
-city's width. Its plot origin is on the east promenade; the ground bake covers static architecture
-and uses the harbor plane as its minimum height. The straight grid seams still do not trace every
-curve in the shoreline.
+Vespera's normal traversal rectangle covers the shoreline and headlands. Its `entryShapes`
+declare an inner rectangle for specific neighbours: `both` makes that neighbour's seam
+reversible, while `in` places arrivals at the inner seam and leaves the return seam at the
+outer boundary. The neighbouring view uses the same placement as the crossing. FreeBlock uses
+the reversible inner seam; Canopy Passage uses the one-way inner seam. Unlisted neighbours,
+including The Narrows, use the normal outer boundary. The promenade datum and per-neighbour
+edge heights align the inner bank or outer harbor as appropriate.
 
 ## Hard walls and gates
 
@@ -155,6 +173,7 @@ world is the only visible layer. The adapter must make custom material shaders h
 clipping planes; the sky is still backdrop, not material geometry. To seal movement edges separately,
 set `openings` to a list of `{ side, span: [min, max] }` entries. Measure the span in metres from the
 plot origin along the edge (x for north/south, z for east/west). Omit `openings` for free edges;
+omit `span` from an individual opening, for example `{ side: 'west' }`, to open that entire edge.
 use `[]` to seal all edges. If either plot declares openings, crossings preserve transverse metres
 and must be within both plots' edge spans and satisfy any authored openings on both sides. This
 does not add wall or prop collision inside a plot.
@@ -201,6 +220,25 @@ should remain a fallback rather than compete with core geometry. With `impostorC
 the neighbouring cell exports only material inside its traversal shape.
 
 ## Floor alignment
+
+For different entry elevations, specify `edgeHeights` on the boundary. Values are metres above
+the world's default datum, not absolute scene coordinates. A side can also select a value by the
+neighbor's world ID:
+
+```js
+edgeHeights: {
+  west: { default: 0, neighbors: { 'the-narrows': 0 } },
+  south: 59,
+},
+```
+
+For example, with Strada's datum at lake level, this aligns its west lake edge at the neighbor's
+reference height and its south road edge 59 m above the datum. The placement is pinned when a
+neighbor appears and retained across a crossing and reversal. If neither side specifies an edge
+height, existing floor alignment remains unchanged. An omitted height on one side defaults to its
+datum. This translates the whole world vertically; it does not reshape terrain or guarantee that
+sloping ground matches along the full edge. Different paths around a loop can imply different
+placements, so a cell's pinned placement takes precedence while it remains visible.
 
 The host uses one camera elevation in metres for all visible cells. Each adapter declares
 `boundary.floor`, a shared altitude level. Level 0 is the common ground reference. Level 1 is

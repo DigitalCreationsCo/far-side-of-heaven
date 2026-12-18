@@ -1,4 +1,4 @@
-import { estimateRenderTargetBytes } from './performance.js';
+import { estimateRenderTargetBytes, FRAME_BUDGET_MS } from './performance.js';
 
 export function percentile(values, fraction) {
   if (!values.length) return 0;
@@ -135,6 +135,8 @@ export function createPerformanceMetrics({ sampleCount = 360 } = {}) {
       frameCount,
       fps: frameAverage > 0 ? 1000 / frameAverage : 0,
       frame: {
+        overBudget: frameTimes.reduce((n, ms) => n + Number(ms > FRAME_BUDGET_MS), 0),
+        samples: frameTimes.length,
         avgMs: frameAverage, p50Ms: percentile(frameTimes, 0.5), p95Ms: percentile(frameTimes, 0.95),
         p99Ms: percentile(frameTimes, 0.99), maxMs: Math.max(0, ...frameTimes),
         cpuAvgMs: average(cpuTimes), cpuP95Ms: percentile(cpuTimes, 0.95),

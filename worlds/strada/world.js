@@ -4,6 +4,7 @@
 // vegetation survey, lake shore, distant ridge, sky and water shaders are retained; cars,
 // races, cockpit, audio, HUD, traffic and the game-state simulation are intentionally absent.
 import * as THREE from 'three';
+import { WATER_RIPPLE_GLSL } from '../../src/water-visuals.js';
 
 const START_STATION = 500;
 const SEGMENT_FIRST_CHUNK = 4;
@@ -14,18 +15,27 @@ const ROAD_WALKING_HALF_WIDTH_METERS = 4.62;
 const LAKE_WATER_LEVEL_METERS = 0;
 const EYE_HEIGHT_METERS = 1.6;
 
-// The rectangle is rotated onto the mean chord of the road, and plot.yaw is its exact
-// inverse so movement cell edges follow the same long axis. In that frame the centreline
-// meanders sideways over roughly 620 m of road and bridge deck while remaining inside the plot.
 export const boundary = {
   floor: 0,
   plot: { center: SPAWN, yaw: PLOT_YAW },
-  shape: { type: 'rect', center: [12, -735], width: 130, depth: 650, rotation: -0.161 },
-  // The traversable road is narrow; the authored landscape includes the hills,
-  // canopy, lake and ridge far outside it. Real surfaces, not this rectangle,
-  // define the visual portal closure.
+  shape: { type: 'rect', center: [12, -735], width: 350, depth: 800, rotation: -0.161 },
   materialShape: 'unbounded',
-  imposterClip: true,
+  portal: { 
+    // minNeighborRangeMeters: 450,
+    // bandMeters: 20,
+    edgeFadeFraction: 0.1,
+  },
+  // Use edgeHeights for offsets in metres above the world’s default datum. You can set a value per side and override it for a particular neighbor.
+  edgeHeights: {
+      // , neighbors: { 'the-narrows': 0 } 
+    north: { default: 83.5, neighbors: { vespera: 0 } },
+    south: { default: 59, neighbors: { vespera: 0 } },
+  },
+  openings: [
+    { side: 'north' },
+    { side: 'west' },
+    { side: 'south' },
+  ]
 };
 
 export const preload = [
@@ -212,9 +222,19 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     import('./upstream/src/verge-ground.js'),
   ]);
   const {
-    roadPoint, groundPoint, heading, grade, bank, mix, CHUNK, altitude,
+    roadPoint, groundPoint, heading, grade, bank, mix, CHUNK, LENGTH,
   } = routeModule;
   const { fetchMaps, LightRig, makeSky, snapShadow } = lightModule;
+  const unitsPerMeter = manifest.plot?.frame?.unitsPerMeter ?? manifest.unitsPerMeter ?? 1;
+  const plotYaw = manifest.plot?.frame?.yaw ?? PLOT_YAW;
+  const plotCos = Math.cos(plotYaw), plotSin = Math.sin(plotYaw);
+  const cellWidth = (manifest.plot.edges.west + manifest.plot.edges.east) * unitsPerMeter;
+  const cellDepth = (manifest.plot.edges.north + manifest.plot.edges.south) * unitsPerMeter;
+  // Every Strada cell displays the same authored world, shifted so plot cells tile seamlessly.
+  function cellOffset(i, j) {
+    const east = i * cellWidth, south = j * cellDepth;
+    return { x: east * plotCos + south * plotSin, z: -east * plotSin + south * plotCos };
+  }
   debug('modules loaded', { ms: Math.round(performance.now() - started) });
 
   const textureNames = [
@@ -331,16 +351,70 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   scene.add(nature.root);
 
   const sky = makeSky(uniforms);
+  // The upstream sky draws the lake analytically. Give its water pixels the depth
+  // of the ray's intersection with the lake plane so the host can occlude neighbours.
+  sky.material.depthWrite = true;
+  sky.material.fragmentShader = sky.material.fragmentShader
+    .replace('uniform sampler2D onda;', 'uniform sampler2D onda;\n' + WATER_RIPPLE_GLSL)
+    .replace('ripples+=seaFace;', 'ripples+=seaFace+waterFineSlope(p,clock);')
+    .replace('vec2 widthUV=vec2(.00161,.00424)*distant;', `
+      vec2 footprint=clamp(fwidth(uv),vec2(.00025),vec2(.018));
+      vec2 widthUV=vec2(.00161,.00424)*distant+footprint*.43;`)
+    .replace('vec4 remote=texture2D(lagoMap,uv)*.438;\n  remote+=texture2D(lagoMap,uv+widthUV)*.281;\n  remote+=texture2D(lagoMap,uv-widthUV)*.281;', `
+      vec2 crossUV=vec2(widthUV.y,-widthUV.x)*.33;
+      vec4 remote=texture2D(lagoMap,uv)*.38;
+      remote+=texture2D(lagoMap,uv+widthUV)*.19;
+      remote+=texture2D(lagoMap,uv-widthUV)*.19;
+      remote+=texture2D(lagoMap,uv+crossUV)*.12;
+      remote+=texture2D(lagoMap,uv-crossUV)*.12;`)
+    .replace('vec3(.032,.219,.268),vec3(.081,.325,.359)', 'vec3(.024,.175,.204),vec3(.069,.284,.309)')
+    .replace('varying vec3 vDir;', 'uniform mat4 projectionMatrix;\n      varying vec3 vDir;')
+    .replace('gl_FragColor=vec4(c,1.);', `
+        gl_FragDepth = 1.0;
+        if (d.y < -0.00001 && cameraPosition.y > 0.0) {
+          float distanceToLake = -cameraPosition.y / d.y;
+          vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (d * distanceToLake), 1.0);
+          gl_FragDepth = clamp(0.5 + 0.5 * clip.z / clip.w, 0.0, 1.0);
+        }
+        gl_FragColor=vec4(c,1.);`);
   scene.add(sky);
 
   const chunkRoot = new THREE.Group();
   chunkRoot.name = 'Strada procedural road corridor';
   scene.add(chunkRoot);
-  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
+  const roadChunks = new Map();
+  let chunkFirst = SEGMENT_FIRST_CHUNK, chunkLast = SEGMENT_LAST_CHUNK;
+  function addRoadChunk(index) {
     const chunkStarted = performance.now();
     const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
+    roadChunks.set(index, chunk);
     chunkRoot.add(chunk);
     debug('road corridor chunk built', { index, ms: Math.round(performance.now() - chunkStarted) });
+    return chunk;
+  }
+  function removeRoadChunk(index) {
+    const chunk = roadChunks.get(index);
+    if (!chunk) return;
+    roadChunks.delete(index);
+    chunkRoot.remove(chunk);
+    const geometries = new Set();
+    chunk.traverse(child => { if (child.geometry) geometries.add(child.geometry); });
+    for (const geometry of geometries) geometry.dispose();
+  }
+  function updateRoadChunks(d) {
+    const first = Math.floor((d - view.back) / CHUNK);
+    const last = Math.floor((d + view.ahead) / CHUNK);
+    if (first === chunkFirst && last === chunkLast) return;
+    chunkFirst = first; chunkLast = last;
+    for (const index of [...roadChunks.keys()]) {
+      if (index < first - 2 || index > last + 2) removeRoadChunk(index);
+    }
+    for (let index = first; index <= last; index++) {
+      if (!roadChunks.has(index)) addRoadChunk(index);
+    }
+  }
+  for (let index = SEGMENT_FIRST_CHUNK; index <= SEGMENT_LAST_CHUNK; index++) {
+    addRoadChunk(index);
     await breathe();
   }
 
@@ -353,11 +427,6 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
   scene.add(basin.root, bridges.root, crinale.root);
   debug('lake, viaduct and ridge surveys loaded');
   await breathe();
-
-  // Store environment roots for lateral offset
-  // Note: nature.root (vegetation) is excluded because it uses world-space coordinates
-  // that are not compatible with simple group offsetting
-  const environmentRoots = [basin.root, bridges.root, crinale.root];
 
   // A low-resolution planar mirror is enough for the wet asphalt projection. It refreshes only
   // after meaningful walking movement; the projection matrix remains world-space between refreshes.
@@ -376,29 +445,38 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
 
   // Centreline samples used both for walking height and for mapping the host camera back to the
   // road-station coordinate expected by the original shaders and streaming systems.
-  const stationFirst = 350, stationLast = 1160;
+  const stationFirst = -1500, stationLast = LENGTH + 1500;
   const line = [];
   for (let d = stationFirst; d <= stationLast; d += 1) {
     const p = roadPoint(d);
     line.push({ d, x: p.x, y: p.y, z: p.z });
   }
+  const LINE_STEP = 4;
   function stationAt(x, z) {
     let best = 0, bestDistance = Infinity;
-    for (let i = 0; i < line.length; i++) {
+    for (let i = 0; i < line.length; i += LINE_STEP) {
       const dx = x - line[i].x, dz = z - line[i].z;
       const distance = dx * dx + dz * dz;
       if (distance < bestDistance) { bestDistance = distance; best = i; }
     }
+    const from = Math.max(0, best - LINE_STEP), to = Math.min(line.length - 1, best + LINE_STEP);
+    let nearest = best, nearestDistance = Infinity;
+    for (let i = from; i <= to; i++) {
+      const dx = x - line[i].x, dz = z - line[i].z;
+      const distance = dx * dx + dz * dz;
+      if (distance < nearestDistance) { nearestDistance = distance; nearest = i; }
+    }
     // Project onto the two adjacent centreline segments, instead of quantizing to 1 m
     // stations. Continuous height is important for both walking and the contact shadow.
-    let station = line[best].d;
-    for (const index of [best - 1, best]) {
+    let station = line[nearest].d;
+    let stationDistance = nearestDistance;
+    for (const index of [nearest - 1, nearest]) {
       const a = line[index], b = line[index + 1];
       if (!a || !b) continue;
       const dx = b.x - a.x, dz = b.z - a.z;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
       const distance = (x - a.x - t * dx) ** 2 + (z - a.z - t * dz) ** 2;
-      if (distance <= bestDistance) { bestDistance = distance; station = a.d + t; }
+      if (distance < stationDistance) { stationDistance = distance; station = a.d + t; }
     }
     return station;
   }
@@ -407,17 +485,27 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     const angle = heading(d);
     return (x - center.x) * Math.cos(angle) + (z - center.z) * Math.sin(angle);
   }
-  function groundAt(x, z) {
+  function baseGroundAt(x, z) {
     const station = stationAt(x, z);
     const lateral = lateralAt(station, x, z);
     return stradaWalkingGroundHeight({
       roadPoint, groundPoint, heading, socketHeight: vergeGroundModule.socketHeight,
     }, station, lateral);
   }
+  let activeCellI = 0, activeCellJ = 0;
+  function groundAt(x, z, i = activeCellI, j = activeCellJ) {
+    const offset = cellOffset(i, j);
+    return baseGroundAt(x + offset.x, z + offset.z);
+  }
+  // frame() shifts the contact shadow's local query into the authored frame before rendering.
+  function shadowGroundAt(x, z) {
+    const y = baseGroundAt(x, z);
+    return y > LAKE_WATER_LEVEL_METERS ? y : null;
+  }
   // The south entrance is on the hillside, about 59 m above the lake (scene y=0).
   // Anchor the atlas floor to that fixed walking surface rather than to water level.
-  const southEdge = manifest.plot.edges.south * manifest.plot.frame.unitsPerMeter;
-  const groundDatum = groundAt(SPAWN[0] + Math.sin(PLOT_YAW) * southEdge, SPAWN[1] + Math.cos(PLOT_YAW) * southEdge);
+  const southEdge = manifest.plot.edges.south * unitsPerMeter;
+  const groundDatum = baseGroundAt(SPAWN[0] + Math.sin(plotYaw) * southEdge, SPAWN[1] + Math.cos(plotYaw) * southEdge);
 
   let lightMark = -Infinity;
   function renderSun(plan) {
@@ -505,140 +593,102 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
     ms: Math.round(performance.now() - started),
   });
 
-  // For neighbor connections: shift road chunks based on cell position
-  // Vertical (j): shift station range along road's long axis
-  // Horizontal (i): shift entire scene laterally perpendicular to road
-  const ROAD_CHUNKS_PER_CELL = 8; // 640m = plot depth - buffer
-  const LATERAL_OFFSET_PER_CELL = 130; // plot width in meters
-  let currentChunkOffset = -1; // Initialize to -1 to force rebuild on first frame
-  let currentLateralOffset = null;
-  let currentVerticalOffset = null;
-
-
   let forcePasses = true;
   let lastStation = initialStation;
   let lastReflectionRefresh = -Infinity;
+  const reflectionPosition = new THREE.Vector3(Infinity, 0, 0);
+  const reflectionOrientation = new THREE.Quaternion();
+  let reflectionFov = NaN;
   // Both wet-road and lake reflections are planar scene renders. At a portal edge the same shared
   // instance can be posed twice in one host frame, which otherwise invalidates those passes back and
   // forth. Critical quality keeps them visually coherent but refreshes them on a coarse time cadence.
   return {
     groundAt,
-    shadowGroundAt: (x, z) => { const y = groundAt(x, z); return y > LAKE_WATER_LEVEL_METERS ? y : null; },
-    groundDatum,
-    // Render The Narrows impostor at lake water level for correct water surface alignment
-    // The Narrows exports LAKE_SURFACE_ATLAS_METERS = 0 (lake surface at floor level)
-    impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => {
-      if (worldId !== 'the-narrows') return null;
-      // Both lakes are at atlas floor level 0. Return absolute eye height (water surface + eye height)
-      return LAKE_WATER_LEVEL_METERS + EYE_HEIGHT_METERS;
-    },
-    // Use the final camera's actual depth buffer. Strada's sky is depthless;
-    // the foliage shaders' cutouts, per-instance transforms and displaced
-    // terrain are already evaluated by the colour pass, so nothing is guessed.
+    waterSurfaceAt: () => LAKE_WATER_LEVEL_METERS,
+    underwaterOptics: () => ({
+      surfaceMap: onda, sunDirection: uniforms.sun.value,
+      illumination: 1 - .80 * uniforms.rainCloud.value,
+    }),
+    shadowGroundAt,
+    groundDatum: () => 0,
+    // impostorEyeHeight: (worldId, ni, nj, neighborGroundDatum) => {
+    //   console.log('impostorEyeHeight', worldId, ni, nj, neighborGroundDatum);
+    //   if (worldId !== 'the-narrows') return null;
+    //   return 50;
+    // },
     coverageFromDepth: true,
     coverageExclude: [sky],
-    frame({ time, qualityTier, i = 0, j = 0 }) {
+    frame({ time, weight, qualityTier, i = 0, j = 0, isNeighbor = false, playerShadow = null }) {
       const liveTier = tierName(qualityTier ?? quality);
+      view.probe = liveTier === 'high' ? 424 : liveTier === 'balanced' ? 360 : liveTier === 'low' ? 224 : 160;
       const reflectionInterval = liveTier === 'critical' ? 2 : liveTier === 'low' ? 0.75 : liveTier === 'balanced' ? 0.25 : 0;
-      const x = camera.position.x, z = camera.position.z;
-      const d = stationAt(x, z);
-      lastStation = d;
-
-      // Shift road chunks based on cell position for continuous neighbor connections
-      // Vertical (j): shift station range along road's long axis
-      // Horizontal (i): shift entire scene laterally perpendicular to road
-      // Only apply offsets when not in the base cell (i=0, j=0)
-      if (i !== 0 || j !== 0) {
-        const chunkOffset = j * ROAD_CHUNKS_PER_CELL; // Shift along j (north-south in atlas)
-        const lateralOffset = i * LATERAL_OFFSET_PER_CELL; // Shift along i (east-west in atlas)
-
-        // Calculate vertical offset to match elevation at cell center
-        // Use the road's elevation at the spawn point as reference for each cell
-        // Each cell shift corresponds to moving ROAD_CHUNKS_PER_CELL chunks along the road
-        const spawnStation = START_STATION;
-        const cellStationOffset = j * ROAD_CHUNKS_PER_CELL * CHUNK;
-        const currentCellStation = spawnStation + cellStationOffset;
-        const originalElevation = altitude(spawnStation);
-        const currentElevation = altitude(currentCellStation);
-        const verticalOffset = originalElevation - currentElevation;
-
-        if (chunkOffset !== currentChunkOffset || lateralOffset !== currentLateralOffset || verticalOffset !== currentVerticalOffset) {
-          // Rebuild road chunks with new offset
-          // Remove old chunks
-          while (chunkRoot.children.length > 0) {
-            const child = chunkRoot.children[0];
-            chunkRoot.remove(child);
-            if (child.geometry) child.geometry.dispose();
-            if (child.material) {
-              if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-              else child.material.dispose();
-            }
-          }
-          const shiftedFirstChunk = SEGMENT_FIRST_CHUNK + chunkOffset;
-          const shiftedLastChunk = SEGMENT_LAST_CHUNK + chunkOffset;
-          for (let index = shiftedFirstChunk; index <= shiftedLastChunk; index++) {
-            const chunk = roadModule.corridor(index * CHUNK, materials, roadModule.roadData(index * CHUNK));
-            chunkRoot.add(chunk);
-          }
-          // Apply lateral offset (horizontal chaining)
-          chunkRoot.position.x = lateralOffset;
-          // Apply vertical offset (elevation matching)
-          chunkRoot.position.y = verticalOffset;
-          currentChunkOffset = chunkOffset;
-          currentLateralOffset = lateralOffset;
-          currentVerticalOffset = verticalOffset;
-
-          // Also offset environment (lake, bridges, ridge) for horizontal and vertical chaining
-          // Note: vegetation (nature.root) is excluded because it uses world-space coordinates
-          for (const root of environmentRoots) {
-            root.position.x = lateralOffset;
-            root.position.y = verticalOffset;
-          }
-
-          debug('road chunks shifted for cell', { i, j, chunkOffset, lateralOffset, verticalOffset, shiftedFirstChunk, shiftedLastChunk });
+      const warmup = weight === 0 && !isNeighbor;
+      const localX = camera.position.x, localZ = camera.position.z;
+      const offset = cellOffset(i, j);
+      if (!isNeighbor && !warmup) { activeCellI = i; activeCellJ = j; }
+      let shiftedPlayerShadow = false;
+      try {
+        // Upstream shaders sample world position and cameraPosition directly, so move the camera
+        // into the authored world along with every streamed coordinate.
+        camera.position.x = localX + offset.x;
+        camera.position.z = localZ + offset.z;
+        camera.updateMatrixWorld(true);
+        if (playerShadow) {
+          playerShadow.x += offset.x;
+          playerShadow.z += offset.z;
+          shiftedPlayerShadow = true;
         }
-      } else {
-        // Base cell: ensure no offsets are applied
-        chunkRoot.position.x = 0;
-        chunkRoot.position.y = 0;
-        for (const root of environmentRoots) {
-          root.position.x = 0;
-          root.position.y = 0;
+        const d = warmup ? START_STATION : stationAt(camera.position.x, camera.position.z);
+        lastStation = d;
+        if (!warmup) updateRoadChunks(d);
+
+        rig.update(d, time);
+        uniforms.eyePos.value.copy(camera.position);
+        uniforms.playerPos.value.copy(camera.position);
+        camera.getWorldDirection(uniforms.playerDir.value);
+        uniforms.playerDir.value.y = 0;
+        if (uniforms.playerDir.value.lengthSq() < 1e-6) uniforms.playerDir.value.set(0, 0, -1);
+        uniforms.playerDir.value.normalize();
+        uniforms.brakePower.value = 0;
+        uniforms.lampsOn.value = Math.max(uniforms.under.value, uniforms.dusk.value * 0.62, uniforms.rainCloud.value * 0.895);
+
+        nature.populate(d, forcePasses, false, false, camera);
+        soil.update(landscape, d);
+        bridges.update(d, view, false);
+        crinale.update(d, view, false);
+
+        const request = sunCache.begin(d, lightMark, 1, uniforms.clock.value, forcePasses, true);
+        sunCache.advance(uniforms, d, uniforms.clock.value, !!request);
+        if (request) renderSun(request);
+        // Reflections must be reprojected when the actual view changes, including looking up,
+        // turning in place and flying. The time budget only throttles a stationary camera.
+        const viewChanged = camera.position.distanceToSquared(reflectionPosition) > 0.01
+          || Math.abs(camera.quaternion.dot(reflectionOrientation)) < 0.999999
+          || camera.fov !== reflectionFov;
+        if (forcePasses || viewChanged || time - lastReflectionRefresh >= reflectionInterval) {
+          renderMirror(d, forcePasses || viewChanged);
+          basin.update(renderer, camera, forcePasses || viewChanged, false, view);
+          reflectionPosition.copy(camera.position);
+          reflectionOrientation.copy(camera.quaternion);
+          reflectionFov = camera.fov;
+          lastReflectionRefresh = time;
         }
-        currentChunkOffset = 0;
-        currentLateralOffset = 0;
-        currentVerticalOffset = 0;
+        renderer.setRenderTarget(null);
+
+        uniforms.passId.value = 0;
+        nature.selectPass(0);
+        renderer.render(scene, camera);
+        // Keep the first real frame forced: warm-up renders from the unreposed camera.
+        if (!warmup) forcePasses = false;
+      } finally {
+        camera.position.x = localX;
+        camera.position.z = localZ;
+        camera.updateMatrixWorld(true);
+        if (shiftedPlayerShadow) {
+          playerShadow.x -= offset.x;
+          playerShadow.z -= offset.z;
+        }
       }
-
-      rig.update(d, time);
-      uniforms.eyePos.value.copy(camera.position);
-      uniforms.playerPos.value.copy(camera.position);
-      camera.getWorldDirection(uniforms.playerDir.value);
-      uniforms.playerDir.value.y = 0;
-      if (uniforms.playerDir.value.lengthSq() < 1e-6) uniforms.playerDir.value.set(0, 0, -1);
-      uniforms.playerDir.value.normalize();
-      uniforms.brakePower.value = 0;
-      uniforms.lampsOn.value = Math.max(uniforms.under.value, uniforms.dusk.value * 0.62, uniforms.rainCloud.value * 0.895);
-
-      nature.populate(d, forcePasses, false, false, camera);
-      soil.update(landscape, d);
-      bridges.update(d, view, false);
-      crinale.update(d, view, false);
-
-      const request = sunCache.begin(d, lightMark, 1, uniforms.clock.value, forcePasses, true);
-      sunCache.advance(uniforms, d, uniforms.clock.value, !!request);
-      if (request) renderSun(request);
-      if (forcePasses || time - lastReflectionRefresh >= reflectionInterval) {
-        renderMirror(d, forcePasses);
-        basin.update(renderer, camera, forcePasses, false, view);
-        lastReflectionRefresh = time;
-      }
-      renderer.setRenderTarget(null);
-
-      uniforms.passId.value = 0;
-      nature.selectPass(0);
-      renderer.render(scene, camera);
-      forcePasses = false;
     },
     dispose() {
       camera.layers.mask = oldCameraMask;
@@ -651,24 +701,7 @@ export async function create({ renderer, camera, breathe, disposeScene, quality:
       // collector cannot release their programs unless the adapter disposes them explicitly.
       shadowDepth.dispose();
       nature.depth.dispose();
-      if (currentRoadChunks) {
-        scene.remove(currentRoadChunks);
-        currentRoadChunks.traverse((child) => {
-          if (child.geometry) child.geometry.dispose();
-          if (child.material) {
-            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-            else child.material.dispose();
-          }
-        });
-      }
-      // Reset environment positions before disposal
-      for (const root of environmentRoots) {
-        root.position.x = 0;
-        root.position.y = 0;
-      }
-      // Reset chunk root position
-      chunkRoot.position.x = 0;
-      chunkRoot.position.y = 0;
+      roadChunks.clear();
       disposeScene(scene);
       debug('disposed', { station: Math.round(lastStation) });
     },

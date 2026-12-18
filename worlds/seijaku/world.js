@@ -14,10 +14,15 @@ export const POND_SURFACE_ATLAS_METERS = 0;
 export const boundary = {
   floor: 0,
   plot: { center: [1.8, 30.5], yaw: 0 },
-  shape: { type: 'rect', center: [-0.5, 2], width: 29.4, depth: 58.4, rotation: 0 },
-  hardClip: true,
-  // The 2.3 m gate opening about scene x=0.05, relative to the plot origin at x=1.8.
+  shape: { type: 'rect', center: [-0.5, 2], width: 28.9, depth: 68.3, rotation: 0 },
+  hardClip: false,
   openings: [{ side: 'south', span: [-2.9, -0.6] }],
+  portal: {
+    edgeFadeFraction: 0.02,
+    // bandMeters: 1,
+    // bandMaxFraction: 0.04,
+    minNeighborRangeMeters: 5,
+  },
 };
 
 function clipEffects(scene) {
@@ -75,6 +80,8 @@ function openFrontGate(html) {
   // It never contributes to the shared framebuffer.
   return opened
     .replace('if (!capture) chromeSample(renderer, renderer.domElement);', '')
+    .replace('  hdr.update(now);', '')
+    .replace('if (capture) ui.snap(t, t / T); else ui.update(t, t / T);', '')
     .replaceAll('THREE.PCFSoftShadowMap', 'THREE.PCFShadowMap')
     // The walking host has no scroll-driven day/night change. The light pool
     // still reserves evening lights, including a shadowed spot, at zero gain.
@@ -108,7 +115,7 @@ function openFrontGate(html) {
 export const create = async ({ loadPage, quality, breathe }) => {
   // The upstream page already supports these rendering switches; use them rather than editing it.
   // Continuous leaf shadows and GTAO dominate the draw-call/vertex budget on mobile, and host-side
-  // resolution scaling cannot reduce that cost. Low tiers trade those effects for the 44 fps target.
+  // resolution scaling cannot reduce that cost. Low tiers trade those effects on lower-powered devices.
   const tier = typeof quality === 'string' ? quality : quality?.name ?? 'high';
   const mobile = matchMedia('(pointer: coarse)').matches;
   const options = [];
@@ -134,6 +141,7 @@ export const create = async ({ loadPage, quality, breathe }) => {
     if (!options.includes('noshadow')) batchGardenShadows(page.window.__scene);
   }
   clipEffects(page.window.__scene);
+  page.colorOnlyOutput = true;
   page.coverageDepthPass = page.window.__scene;
   const floors = page.window.__hostFloorRects ?? [];
   const groundAt = (x, z) => {

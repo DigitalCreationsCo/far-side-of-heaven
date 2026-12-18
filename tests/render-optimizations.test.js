@@ -172,3 +172,21 @@ it('merges only matching garden finishes and restores moving doors and their sha
   expect(proxy.visible).toBe(false);
   expect(original.every(mesh => mesh.layers.mask === 1 && mesh.castShadow)).toBe(true);
 });
+
+it('preserves varying linear wood tints and restores independent meshes if a tint changes', async () => {
+  const scene = new THREE.Scene();
+  const make = r => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshPhysicalMaterial({ color: new THREE.Color(r, 0.5, 0.75) }));
+  const a = make(0.175), b = make(0.225);
+  scene.add(a, b);
+  await batchArchitecture(scene, async () => {});
+  const merged = scene.getObjectByName('Garden architecture');
+  expect(merged.material.vertexColors).toBe(true);
+  expect(merged.material.color.getHex()).toBe(0xffffff);
+  expect(merged.geometry.attributes.color.getX(0)).toBeCloseTo(0.175);
+  expect(merged.geometry.attributes.color.getX(24)).toBeCloseTo(0.225);
+  b.material.color.r = 0.5;
+  scene.onBeforeRender();
+  expect(merged.visible).toBe(false);
+  expect(a.layers.mask).toBe(1);
+  expect(b.layers.mask).toBe(1);
+});

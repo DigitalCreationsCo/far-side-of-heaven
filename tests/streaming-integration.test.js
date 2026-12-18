@@ -100,11 +100,37 @@ describe('warm-up and world host lifecycle', () => {
     renderer.compileAsync = async batch => { counts.at(-1).materials += batch.children.length; };
     renderer.render = stage => { counts.at(-1).meshes += stage.children.length; };
     const pass = { scene, camera, target: null };
-    await warmPasses(renderer, [pass, pass], () => true, () => counts.push({ images: 0, materials: 0, meshes: 0 }));
+    const progress = [];
+    await warmPasses(renderer, [pass, pass], () => true,
+      () => counts.push({ images: 0, materials: 0, meshes: 0 }), value => progress.push(value));
+    expect(progress).toEqual([.2, .4, .6, .8, 1]);
     expect(counts.map(count => count.images)).toEqual([1, 1, 1, 1, 1]);
     expect(counts.map(count => count.meshes)).toEqual([2, 2, 1, 0, 0]);
     expect(counts.map(count => count.materials)).toEqual([2, 2, 1, 0, 0]);
     expect(scene.children.every(child => child.parent === scene)).toBe(true);
+  });
+
+  it('warms shared material variants and the largest instance buffer without detaching the real mesh', async () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const material = new THREE.MeshBasicMaterial(), geometry = new THREE.BoxGeometry();
+    const large = new THREE.InstancedMesh(geometry, material, 64);
+    large.setColorAt(0, new THREE.Color('red'));
+    scene.add(new THREE.Mesh(geometry, material), large, new THREE.InstancedMesh(geometry, material, 2));
+    const renderer = fakeRenderer(), variants = [];
+    renderer.compileAsync = async batch => variants.push(...batch.children);
+    renderer.render = stage => {
+      expect(stage.children[0]).toBe(large);
+      expect(large.material.visible).toBe(false);
+      expect(large.parent).toBe(scene);
+    };
+    const passes = [{ scene, camera, target: null }];
+    await warmPasses(renderer, passes, () => true, async () => {});
+    expect(variants).toEqual(scene.children);
+    renderer.render = () => { throw new Error('cancel upload'); };
+    await expect(warmPasses(renderer, passes, () => true, async () => {})).rejects.toThrow('cancel upload');
+    expect(large.material).toBe(material);
+    expect(large.frustumCulled).toBe(true);
+    expect(large.parent).toBe(scene);
   });
 
   function hostWith(create) {

@@ -5,13 +5,14 @@ const BATCH_SIZE = 2;
 
 // Compile material representatives against the original lighting, without
 // reparenting objects. Even compileAsync walks its input synchronously.
-export async function warmPasses(renderer, passes, pending, yieldFrame) {
+export async function warmPasses(renderer, passes, pending, yieldFrame, onProgress) {
   const textures = new Set(), geometries = new Set(), programs = [], seen = new Set();
+  const instanceOwners = new Map();
   for (const { scene, camera, target } of passes) {
     if (!pending()) return;
     if (seen.has(scene)) continue;
     seen.add(scene);
-    const materials = new Set(), objects = [];
+    const materials = new Map(), objects = [];
     const context = new THREE.Scene();
     context.fog = scene.fog;
     context.environment = scene.environment;
@@ -19,11 +20,21 @@ export async function warmPasses(renderer, passes, pending, yieldFrame) {
       if (object.isLight) context.children.push(object);
       if (!object.material) return;
       if (object.geometry?.isBufferGeometry) geometries.add(object.geometry);
+      // Instance attributes belong to the mesh, not its geometry. Stage the
+      // largest eligible owner in the existing geometry slot without adding frames.
+      if (object.isInstancedMesh && !object.children.length && object.layers.isEnabled(0)
+        && object.count > (instanceOwners.get(object.geometry)?.count ?? 0)) {
+        instanceOwners.set(object.geometry, object);
+      }
+      // Three generates distinct programs for shared materials on plain,
+      // instanced, instance-coloured and skinned meshes.
+      const variant = object.isInstancedMesh ? (object.instanceColor ? 4 : 2) : object.isSkinnedMesh ? 8 : 1;
       let fresh = false;
       for (const material of [].concat(object.material)) {
-        if (!material || materials.has(material)) continue;
-        materials.add(material);
-        collectTextures(material, textures);
+        const compiled = materials.get(material) ?? 0;
+        if (!material || (compiled & variant)) continue;
+        materials.set(material, compiled | variant);
+        if (!compiled) collectTextures(material, textures);
         fresh = true;
       }
       if (fresh) objects.push(object);
@@ -45,14 +56,17 @@ export async function warmPasses(renderer, passes, pending, yieldFrame) {
   if (!pending() || !(programs.length || images.length || buffers.length)) return;
 
   // In three r187, projectObject updates geometry buffers before checking
-  // material.visible. Two temporary meshes stage real vertex attributes
+  // material.visible. Stage at most two geometries and their instance buffers
   // without drawing fragments or running any world onBeforeRender hooks.
   const stage = new THREE.Scene(), camera = new THREE.Camera();
+  stage.matrixWorldAutoUpdate = false;
+  stage.matrixWorldNeedsUpdate = false;
   const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   const hidden = new THREE.MeshBasicMaterial({ visible: false });
   const jobs = [];
   try {
-    for (let i = 0; i < programs.length || i < images.length || i * BATCH_SIZE < buffers.length; i++) {
+    const batches = Math.max(programs.length, images.length, Math.ceil(buffers.length / BATCH_SIZE));
+    for (let i = 0; i < batches; i++) {
       await yieldFrame();
       if (!pending()) return;
       if (images[i]) renderer.initTexture?.(images[i]);
@@ -64,16 +78,28 @@ export async function warmPasses(renderer, passes, pending, yieldFrame) {
         }));
       }
       if (i * BATCH_SIZE < buffers.length) {
-        for (const geometry of buffers.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)) {
-          const mesh = new THREE.Mesh(geometry, hidden);
-          mesh.frustumCulled = false;
-          stage.add(mesh);
+        const borrowed = [];
+        try {
+          for (const geometry of buffers.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)) {
+            const owner = instanceOwners.get(geometry);
+            const mesh = owner ?? new THREE.Mesh(geometry, hidden);
+            if (owner) borrowed.push({ mesh, material: mesh.material, frustumCulled: mesh.frustumCulled });
+            mesh.material = hidden;
+            mesh.frustumCulled = false;
+            stage.children.push(mesh);
+          }
+          renderer.setRenderTarget(target);
+          renderer.render(stage, camera);
+        } finally {
+          stage.children.length = 0;
+          for (const { mesh, material, frustumCulled } of borrowed) {
+            mesh.material = material;
+            mesh.frustumCulled = frustumCulled;
+          }
         }
-        renderer.setRenderTarget(target);
-        renderer.render(stage, camera);
-        stage.clear();
       }
       renderer.setRenderTarget(null);
+      onProgress?.((i + 1) / batches);
     }
     await Promise.all(jobs);
   } finally {
