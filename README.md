@@ -42,10 +42,12 @@ URL options:
 | Lanternfall | [RezAIT00](https://x.com/RezAIT00) | [agent-demos/lanternfall](https://github.com/RezAIT00/agent-demos/tree/main/prompts/lanternfall) | none granted, permission pending |
 | Seijaku | [Meng To](https://x.com/MengTo) | [seijaku](https://github.com/MengTo/seijaku) | none granted, permission pending |
 | Sublevel Studio | [Meng To](https://x.com/MengTo) | [sublevel-studio](https://github.com/MengTo/sublevel-studio) | none granted, permission pending |
+| Kōenji Station | [norio](https://x.com/norio) | [tokyo-platform](https://github.com/norio/tokyo-platform) | MIT |
+| Port Solana | [RezAIT00](https://x.com/RezAIT00) | [port-solana](https://github.com/rezait00/port-solana) | none granted, permission pending |
 
 Relevant original code and assets are in `worlds/<world>/upstream/`, pinned to the commit in its
 `world.json`; lossy/resized or losslessly repacked packaging derivatives live in adapter-owned
-`assets/` folders where present. **Four of the nine source repositories publish no license.** Get each
+`assets/` folders where present. **Five of the eleven source repositories publish no license.** Get each
 author's permission before this repository is made public.
 
 The new ports are deliberately scoped walking adaptations rather than whole-game embeds. Frozen Battle
